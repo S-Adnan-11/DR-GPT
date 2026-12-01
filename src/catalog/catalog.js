@@ -110,15 +110,18 @@ function searchGuides(guides, query = '', category = '') {
     [guide.title, guide.summary, guide.category, ...guide.topics].some((text) => normalized(text).includes(term)));
 }
 
-function selectPublicCatalog(catalog) {
+function selectPublicCatalog(catalog, clearedImageIds = []) {
   validateCatalog(catalog);
+  const cleared = new Set(clearedImageIds);
+  const eligible = (guide, statuses) => statuses.includes(guide.review.status) && guide.images.every((id) => cleared.has(id));
+  const guides = catalog.guides.filter((guide) => eligible(guide, ['reviewed', 'source-checked']));
   return validateCatalog({
     schemaVersion: 1,
     snapshot: { ...catalog.snapshot, kind: 'published' },
-    guides: catalog.guides.filter((guide) => ['reviewed', 'source-checked'].includes(guide.review.status)).map((guide) => ({ ...guide,
-      ...(guide.relatedGuides ? { relatedGuides: guide.relatedGuides.filter((id) => catalog.guides.some((item) => item.id === id && ['reviewed', 'source-checked'].includes(item.review.status))) } : {}),
+    guides: guides.map((guide) => ({ ...guide,
+      ...(guide.relatedGuides ? { relatedGuides: guide.relatedGuides.filter((id) => guides.some((item) => item.id === id)) } : {}),
     })),
-    firstAid: catalog.firstAid.filter((guide) => guide.review.status === 'reviewed'),
+    firstAid: catalog.firstAid.filter((guide) => eligible(guide, ['reviewed'])),
     facilities: catalog.facilities.filter((facility) => facility.status === 'published'),
   });
 }

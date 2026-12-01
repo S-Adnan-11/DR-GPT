@@ -56,11 +56,11 @@ export function Learn(props) {
   const legacyCount = catalog.guides.filter((guide) => guide.legacy).length;
   return <>
     <Heading eyebrow="Learn">A little more understanding.</Heading>
-    <Paragraph muted small>Read offline and save on this device. Questions to help you prepare, discuss a test and confirm what happens next.</Paragraph>
+    <Paragraph muted small>Explore general health topics and questions for a healthcare visit. Read offline and save on this device.</Paragraph>
     {!showLegacy ? <CardLink title="Visit questions" description="Choose a question and read an answer from the guides." onPress={() => go('visitQuestions')} /> : null}
-    <Subheading>{showLegacy ? 'Legacy draft library' : 'For your healthcare visit'}</Subheading>
-    {showLegacy ? <Notice>These 24 retained articles await editorial and clinical review. Existing saves still open here.</Notice> : null}
-    {legacyCount ? <TextLink title={showLegacy ? 'Back to the visit collection' : `Browse legacy drafts (${legacyCount})`} onPress={() => { setShowLegacy(!showLegacy); setGuideCategory(''); }} /> : null}
+    <Subheading>{showLegacy ? 'Legacy draft library' : 'Sourced guides'}</Subheading>
+    {showLegacy ? <Notice>These {legacyCount} retained articles await editorial and clinical review. Existing saves still open here.</Notice> : null}
+    {legacyCount ? <TextLink title={showLegacy ? 'Back to sourced guides' : `Browse legacy drafts (${legacyCount})`} onPress={() => { setShowLegacy(!showLegacy); setGuideCategory(''); }} /> : null}
     <Text style={s.label}>Search guides</Text><TextInput accessibilityLabel="Search guides" placeholder="Title, description or topic" placeholderTextColor="#68758b" value={guideQuery} onChangeText={setGuideQuery} style={s.input} maxLength={100} autoCorrect={false} />
     {guideQuery ? <TextLink title="Clear guide search" onPress={() => setGuideQuery('')} /> : null}
     <Text style={s.label}>Guide category</Text><View style={s.pickerBox}><Picker accessibilityLabel="Guide category" selectedValue={guideCategory} onValueChange={setGuideCategory} style={[s.picker, { minHeight: Math.max(52, 44 * fontScale) }]}><Picker.Item label="All categories" value="" />{categories.map((category) => <Picker.Item key={category} label={category} value={category} />)}</Picker></View>
@@ -97,7 +97,7 @@ export function Guide(props) {
     <ArticleBody body={guide.body} />
     {!guide.legacy && guide.review.status === 'draft' ? <Notice>This general preparation draft has not had a content review.</Notice> : null}
     <Subheading>Sources & review</Subheading>
-    {guide.review.status === 'source-checked' ? <Paragraph muted small>Editorial source check: {guide.review.checkedAt}. The prompts were checked against the pages below. This is not a clinical review.</Paragraph> : <Paragraph muted small>Review date: {guide.review.reviewedAt || 'not reviewed'}.</Paragraph>}
+    {guide.review.status === 'source-checked' ? <Paragraph muted small>Editorial source check: {guide.review.checkedAt}. The guide text was checked against the pages below. This is not a clinical review.</Paragraph> : <Paragraph muted small>Review date: {guide.review.reviewedAt || 'not reviewed'}.</Paragraph>}
     {guide.sources.length ? <><Paragraph muted small>{guide.legacy ? 'References inherited from the original article; availability, relevance and claims are unverified. External actions remain unavailable offline.' : 'Source details are available offline. Links are shown for reference; this offline build does not open external pages.'}</Paragraph>{guide.sources.map((source) => <View key={source.url} style={{ gap: 4 }}>{source.publisher ? <Paragraph small>{source.publisher}</Paragraph> : null}<Paragraph small>{source.title}</Paragraph><Text selectable style={[s.text, s.small, s.sourceUrl]}>{source.url}</Text>{source.checkedAt ? <Paragraph muted small>Editorial source check: {source.checkedAt}</Paragraph> : null}</View>)}</> : <Paragraph muted small>No references attached yet.</Paragraph>}
     {guide.relatedGuides?.length ? <><Subheading>Keep preparing</Subheading>{guide.relatedGuides.map((id) => props.catalog.guides.find((item) => item.id === id)).filter(Boolean).map((related) => <CardLink key={related.id} title={related.title} description={related.summary} onPress={() => props.go('guide', related.id)} />)}</> : null}
     <View style={s.rule} /><CardLink title="Your visit checklist" description="Keep a short list of general questions." icon="✓" onPress={() => props.go('prepare')} />

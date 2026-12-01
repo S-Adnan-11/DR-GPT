@@ -125,15 +125,34 @@ function prepareGuestContent(root) {
   const folder = path.join(root, '.expo/guest-content'), dataFile = path.join(folder, 'legacy-guides.json');
   const imageFile = path.join(folder, 'legacy-images.js');
   const converted = convertLibrary(root);
+  const revisions = JSON.parse(fs.readFileSync(path.join(root, 'src/catalog/topicRevisions.json'), 'utf8'));
+  const guides = applyTopicRevisions(converted.map((item) => item.guide), revisions);
   fs.mkdirSync(folder, { recursive: true });
   const write = (filename, value) => { if (!fs.existsSync(filename) || fs.readFileSync(filename, 'utf8') !== value) fs.writeFileSync(filename, value); };
-  write(dataFile, JSON.stringify(converted.map((item) => item.guide), null, 2) + '\n');
+  write(dataFile, JSON.stringify(guides, null, 2) + '\n');
   const assets = [...new Set(converted.flatMap((item) => item.assets))];
   write(imageFile, 'module.exports = {\n' + assets.map((relative) => `  ${JSON.stringify(imageId(relative))}: require(${JSON.stringify('../../' + relative.replace('LibraryPhotos/men_health.png', 'LibraryPhotos/men_health.jpg'))}),`).join('\n') + '\n};\n');
-  return { dataFile, imageFile, converted, assets };
+  return { dataFile, imageFile, converted, guides, assets };
 }
-module.exports = { TOPICS, imageId, convertLibrary, convertArticle, prepareGuestContent };
+// Revisions replace reader content at an existing ID. Conversion remains an
+// unchanged snapshot of the original article for recovery and comparison.
+function applyTopicRevisions(guides, revisions) {
+  const ids = new Set();
+  for (const revision of revisions) {
+    if (ids.has(revision.id) || !guides.some((guide) => guide.id === revision.id) || revision.version !== 1) throw new Error('Invalid topic revision.');
+    if (Object.keys(revision).some((key) => !['id', 'version', 'summary', 'body', 'sources', 'review'].includes(key))) throw new Error('A topic revision cannot replace identity or image mappings.');
+    ids.add(revision.id);
+  }
+  return guides.map((guide) => {
+    const revision = revisions.find((item) => item.id === guide.id);
+    if (!revision) return guide;
+    const { legacy, ...record } = guide;
+    const { id, version, ...content } = revision;
+    return { ...record, ...content, revision: { version } };
+  });
+}
+module.exports = { TOPICS, imageId, convertLibrary, convertArticle, prepareGuestContent, applyTopicRevisions };
 if (require.main === module) {
   const result = prepareGuestContent(path.resolve(process.argv[2] || path.join(__dirname, '..')));
-  console.log(`Prepared ${result.converted.length} legacy drafts with ${result.assets.length} original images in private staging.`);
+  console.log(`Prepared ${result.guides.length} retained topics with ${result.assets.length} original images in private staging.`);
 }
