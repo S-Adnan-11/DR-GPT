@@ -18,5 +18,30 @@
       { "publisher": "U.S. Food and Drug Administration", "title": "How to Understand and Use the Nutrition Facts Label", "url": "https://www.fda.gov/food/nutrition-facts-label/how-understand-and-use-nutrition-facts-label", "checkedAt": "2026-12-01" }
     ],
     "review": { "status": "source-checked", "checkedAt": "2026-12-01", "reviewedAt": null }
+  },
+  {
+    "id": "fitness",
+    "version": 1,
+    "summary": "Everyday movement, less sedentary time and WHO activity guidance for adults aged 18–64.",
+    "body": [
+      { "type": "heading", "text": "Movement in everyday life" },
+      { "type": "paragraph", "text": "Activity includes walking, wheeling, cycling, work, household tasks and recreation. Planned exercise is one way to move. Activity can support health and wellbeing without requiring a gym." },
+      { "type": "image", "imageId": "legacy-libraryphotos-fitness5-jpg", "alt": "Original Fitness & Exercise illustration", "fit": "contain" },
+      { "type": "heading", "text": "General guidance for ages 18–64" },
+      { "type": "paragraph", "text": "WHO's general weekly guidance for adults aged 18–64 includes:" },
+      { "type": "list", "items": [
+        "Aerobic activity: 150–300 minutes at moderate intensity, or 75–150 minutes at vigorous intensity, or a mixture giving an equivalent amount across the week.",
+        "Strength: work all major muscle groups at moderate or greater intensity on at least two days each week."
+      ] },
+      { "type": "paragraph", "text": "Begin with small amounts and build up duration, frequency and intensity gradually. Some activity can help even below these amounts." },
+      { "type": "heading", "text": "Spend less time sedentary" },
+      { "type": "paragraph", "text": "Sedentary time means being awake with little energy use while sitting, reclining or lying down. Replace some of that time with movement, including light activity. These recommendations do not set a single daily sitting-time limit for adults." },
+      { "type": "paragraph", "text": "This short adult overview does not cover the additional guidance for older adults or pregnancy and postpartum. A health condition or disability can affect suitable activity; a qualified professional can help adapt it to individual abilities. This is general education, rather than a personal exercise plan." }
+    ],
+    "sources": [
+      { "publisher": "World Health Organization", "title": "Physical activity", "url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity", "checkedAt": "2026-12-01" },
+      { "publisher": "World Health Organization", "title": "WHO Guidelines on Physical Activity and Sedentary Behaviour (2020): Recommendations", "url": "https://www.ncbi.nlm.nih.gov/sites/books/NBK566046/", "checkedAt": "2026-12-01" }
+    ],
+    "review": { "status": "source-checked", "checkedAt": "2026-12-01", "reviewedAt": null }
   }
 ]

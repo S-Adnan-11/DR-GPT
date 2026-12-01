@@ -13,6 +13,7 @@ const prepared = prepareGuestContent(root);
 const current = validateCatalog({ ...base, guides: [...base.guides, ...prepared.guides] });
 
 test('reader revisions keep original IDs and image mappings while untouched conversion snapshots remain recoverable', () => {
+  assert.deepEqual(revisions.map((revision) => revision.id), ['nutrition', 'fitness']);
   assert.equal(current.guides.length, 27);
   assert.deepEqual(JSON.parse(fs.readFileSync(prepared.dataFile, 'utf8')), prepared.guides);
   for (const before of original) {
