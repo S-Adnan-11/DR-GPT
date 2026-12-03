@@ -2,10 +2,10 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const catalog = require('../src/catalog/catalog.json');
 const { validateCatalog, searchGuides, selectPublicCatalog } = require('../src/catalog/catalog');
-const { convertLibrary } = require('../scripts/guest-content.cjs');
+const { prepareGuestContent } = require('../scripts/guest-content.cjs');
 const { writePublicContent } = require('../scripts/public-content.cjs');
 const { createGuestStore, STORAGE_KEY, QUESTIONS } = require('../src/guest/store');
-const legacy = convertLibrary(path.resolve(__dirname, '..')).map((item) => item.guide);
+const legacy = prepareGuestContent(path.resolve(__dirname, '..')).guides;
 const current = { ...catalog, guides: [...catalog.guides, ...legacy] };
 const copy = () => JSON.parse(JSON.stringify(current));
 
@@ -49,7 +49,8 @@ test('public content exports omit all legacy drafts, first-aid drafts, fixtures 
   assert.ok(!fs.readFileSync(path.join(output, 'catalog.json'), 'utf8').includes('legacy-'));
   assert.throws(() => writePublicContent(current, output), /EEXIST/);
   const value = copy(); value.guides[0].images = ['uncleared-image'];
-  assert.throws(() => writePublicContent(value, path.join(directory, 'uncleared')), /cleared file/);
+  assert.ok(!writePublicContent(value, path.join(directory, 'uncleared')).guides.some((guide) => guide.id === value.guides[0].id));
+  assert.throws(() => writePublicContent(value, path.join(directory, 'missing-file'), { 'uncleared-image': path.join(directory, 'missing.png') }), /ENOENT/);
   value.guides[0].relatedGuides.push('sleep-health');
   assert.ok(!selectPublicCatalog(value).guides[0].relatedGuides.includes('sleep-health'));
 });

@@ -4,7 +4,7 @@ const { selectPublicCatalog } = require('../src/catalog/catalog');
 // Export content independently of the private guest app's static image registry.
 // Images must be explicitly cleared before a public bundle can copy them.
 function writePublicContent(catalog, directory, clearedImages = {}) {
-  const selected = selectPublicCatalog(catalog);
+  const selected = selectPublicCatalog(catalog, Object.keys(clearedImages));
   const images = [...new Set([...selected.guides, ...selected.firstAid].flatMap((guide) => guide.images))];
   for (const id of images) {
     if (!Object.hasOwn(clearedImages, id) || !fs.statSync(clearedImages[id]).isFile()) throw new Error(`Public image needs a cleared file: ${id}`);

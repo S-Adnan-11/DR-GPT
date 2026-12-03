@@ -1,0 +1,47 @@
+[
+  {
+    "id": "nutrition",
+    "version": 1,
+    "summary": "General adult food variety, balance and ways to compare packaged-food labels.",
+    "body": [
+      { "type": "heading", "text": "Variety and balance" },
+      { "type": "paragraph", "text": "A varied diet combines foods from different groups. Include vegetables, fruit, whole grains, beans and other pulses, alongside suitable protein sources. The mix can reflect local foods and culture. Needs differ with age, activity and other circumstances; one menu will not suit everyone." },
+      { "type": "image", "imageId": "legacy-libraryphotos-nutrition1-jpg", "alt": "Original Nutrition & Diet illustration", "fit": "contain" },
+      { "type": "paragraph", "text": "Balance means getting enough nutrients and matching food energy to the body's needs. Limit foods high in salt, free sugars and unhealthy fats. Free sugars include those added during preparation, as well as sugars in honey, syrups and fruit juice. Whole fruit and juice are different choices." },
+      { "type": "heading", "text": "Compare food labels" },
+      { "type": "paragraph", "text": "Label formats vary. On a US-style Nutrition Facts label, first check serving size and servings per container. Compare similar products using the same serving amount. The listed energy and nutrients apply to that serving; two servings contain twice those amounts. A serving size describes the label, rather than how much you should eat." },
+      { "type": "paragraph", "text": "Look at saturated fat, sodium and sugars. Total sugars include both naturally occurring and added sugars; an added-sugars entry is only part of the total. These label concepts are explained by the FDA source below." },
+      { "type": "paragraph", "text": "This is general adult education. A diet for a health condition needs individual advice from a qualified professional." }
+    ],
+    "sources": [
+      { "publisher": "World Health Organization", "title": "Healthy diet", "url": "https://www.who.int/news-room/fact-sheets/detail/healthy-diet", "checkedAt": "2026-12-01" },
+      { "publisher": "U.S. Food and Drug Administration", "title": "How to Understand and Use the Nutrition Facts Label", "url": "https://www.fda.gov/food/nutrition-facts-label/how-understand-and-use-nutrition-facts-label", "checkedAt": "2026-12-01" }
+    ],
+    "review": { "status": "source-checked", "checkedAt": "2026-12-01", "reviewedAt": null }
+  },
+  {
+    "id": "fitness",
+    "version": 1,
+    "summary": "Everyday movement, less sedentary time and WHO activity guidance for adults aged 18–64.",
+    "body": [
+      { "type": "heading", "text": "Movement in everyday life" },
+      { "type": "paragraph", "text": "Activity includes walking, wheeling, cycling, work, household tasks and recreation. Planned exercise is one way to move. Activity can support health and wellbeing without requiring a gym." },
+      { "type": "image", "imageId": "legacy-libraryphotos-fitness5-jpg", "alt": "Original Fitness & Exercise illustration", "fit": "contain" },
+      { "type": "heading", "text": "General guidance for ages 18–64" },
+      { "type": "paragraph", "text": "WHO's general weekly guidance for adults aged 18–64 includes:" },
+      { "type": "list", "items": [
+        "Aerobic activity: 150–300 minutes at moderate intensity, or 75–150 minutes at vigorous intensity, or a mixture giving an equivalent amount across the week.",
+        "Strength: work all major muscle groups at moderate or greater intensity on at least two days each week."
+      ] },
+      { "type": "paragraph", "text": "Begin with small amounts and build up duration, frequency and intensity gradually. Some activity can help even below these amounts." },
+      { "type": "heading", "text": "Spend less time sedentary" },
+      { "type": "paragraph", "text": "Sedentary time means being awake with little energy use while sitting, reclining or lying down. Replace some of that time with movement, including light activity. These recommendations do not set a single daily sitting-time limit for adults." },
+      { "type": "paragraph", "text": "This short adult overview does not cover the additional guidance for older adults or pregnancy and postpartum. A health condition or disability can affect suitable activity; a qualified professional can help adapt it to individual abilities. This is general education, rather than a personal exercise plan." }
+    ],
+    "sources": [
+      { "publisher": "World Health Organization", "title": "Physical activity", "url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity", "checkedAt": "2026-12-01" },
+      { "publisher": "World Health Organization", "title": "WHO Guidelines on Physical Activity and Sedentary Behaviour (2020): Recommendations", "url": "https://www.ncbi.nlm.nih.gov/sites/books/NBK566046/", "checkedAt": "2026-12-01" }
+    ],
+    "review": { "status": "source-checked", "checkedAt": "2026-12-01", "reviewedAt": null }
+  }
+]

@@ -6,7 +6,7 @@ const { validateCatalog, searchGuides, selectPublicCatalog } = require('../src/c
 const base = require('../src/catalog/catalog.json');
 const root = path.resolve(__dirname, '..');
 const converted = convertLibrary(root);
-const catalog = () => ({ ...base, guides: [...base.guides, ...converted.map((item) => item.guide)] });
+const catalog = () => ({ ...base, guides: [...base.guides, ...prepareGuestContent(root).guides] });
 
 test('every catalog guide saves and resolves by the same ID after relaunch alongside facility and checklist data', async () => {
   const { createGuestStore } = require('../src/guest/store');
