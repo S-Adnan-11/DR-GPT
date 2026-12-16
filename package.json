@@ -7,7 +7,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "test:guest": "node --test tests/catalog.test.cjs tests/guest-*.test.cjs",
-    "dev:guest": "node scripts/start-guest-dev.cjs"
+    "dev:guest": "node scripts/start-guest-dev.cjs",
+    "export:guest:web": "node scripts/export-guest-web.cjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "~4.0.1",

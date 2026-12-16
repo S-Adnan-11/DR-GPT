@@ -44,6 +44,8 @@ To export a public content bundle, run `node scripts/public-content.cjs <new-out
 
 ## Checks
 
+Use [the shared UI browser review](web-review.md) for a normal SDK 52 web export of these screens. Browser checks are separate from Android execution.
+
 ```powershell
 npm run test:guest
 ```
