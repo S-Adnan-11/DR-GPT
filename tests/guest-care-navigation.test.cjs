@@ -47,3 +47,13 @@ test('facility-to-visit planning preserves branch detail and the previous discov
   assert.deepEqual(router.back(plan), branch);
   assert.deepEqual(router.back(router.back(plan)), care);
 });
+test('medicine report entry, correction and detail preserve their care origin and require a safe record ID', () => {
+  const router = createRouter(catalog), care = router.navigate([HOME], { name: 'myCare' });
+  const medicine = router.navigate(care, { name: 'medication', id: 'medication-original' });
+  for (const [name, id] of [['medicationReportForm', 'medication-original'], ['medicationReport', 'medication-report-1'], ['editMedicationReport', 'medication-report-1']]) {
+    const history = router.navigate(medicine, { name, id });
+    assert.deepEqual(history.at(-1), { name, id }); assert.equal(router.activeTab(history.at(-1), history), 'myCare');
+    assert.deepEqual(router.back(history), medicine);
+    for (const invalid of [undefined, '../medicine', 'bad record', '<script>', 'x'.repeat(101)]) assert.equal(router.navigate(medicine, { name, id: invalid }), medicine);
+  }
+});

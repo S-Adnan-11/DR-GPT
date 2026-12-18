@@ -10,6 +10,7 @@ import { ThemeProvider, DraftProvider, useDesign } from './care/design';
 import { Today, Conversation, KeepQuestion, MyCare, NewThread, Thread, PlanVisit, Visit, DocumentReview } from './care/CareScreens';
 import { VisitQuestions, VisitQuestion } from './VisitQuestionScreens';
 import { Medications, MedicationForm, Medication, Reminders, ReminderForm, Reminder, EditVisit } from './care/MedicationReminderScreens';
+import { MedicineReportForm, MedicineReport } from './care/MedicineReportScreens';
 import { createReminderPlatform } from '../platform/reminders';
 import { createWorkspaceAdapter } from './care/workspaceAdapter';
 const { createGuestStore } = require('./store');
@@ -19,7 +20,7 @@ const { createConversation } = require('./care/conversation');
 const { createRouter, HOME } = require('./router');
 const catalog = require('../catalog/guestCatalog');
 const router = createRouter(catalog);
-const screens = { medications: Medications, medicationForm: MedicationForm, medication: Medication, reminders: Reminders, reminderForm: ReminderForm, visitReminder: ReminderForm, followUpReminder: ReminderForm, medicationReminder: ReminderForm, reminder: Reminder, editVisit: EditVisit, home: Today, ask: Conversation, myCare: MyCare, thread: Thread, visit: Visit, planVisit: PlanVisit, newThread: NewThread, keepQuestion: KeepQuestion, documentReview: DocumentReview, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
+const screens = { medicationReportForm: MedicineReportForm, editMedicationReport: MedicineReportForm, medicationReport: MedicineReport, medications: Medications, medicationForm: MedicationForm, medication: Medication, reminders: Reminders, reminderForm: ReminderForm, visitReminder: ReminderForm, followUpReminder: ReminderForm, medicationReminder: ReminderForm, reminder: Reminder, editVisit: EditVisit, home: Today, ask: Conversation, myCare: MyCare, thread: Thread, visit: Visit, planVisit: PlanVisit, newThread: NewThread, keepQuestion: KeepQuestion, documentReview: DocumentReview, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
 const tabs = [['home', 'Today', '\u2302'], ['ask', 'Ask', '\u2727'], ['care', 'Find care', '\u2316'], ['learn', 'Learn', '\u2261'], ['myCare', 'My care', '\u2661']];
 
 function GuestRoot() {
