@@ -3,12 +3,14 @@ import { Image, Text, TextInput, TouchableOpacity, View, useWindowDimensions } f
 import { Picker } from '@react-native-picker/picker';
 import { Button, CardLink, Heading, Notice, Paragraph, Picture, Pill, Subheading, TextLink } from './components';
 import { illustrations, topics, recordImage, imageById } from './illustrations';
-import s from './styles';
+import { useStyles } from './styles';
+import { useDesign } from './care/design';
 const { filterFacilities, locationCandidates, searchGuides } = require('../catalog/catalog');
 const { QUESTIONS } = require('./store');
 const { VISIT_QUESTIONS } = require('./visitQuestions');
 
 export function Home({ go, catalog }) {
+  const s = useStyles();
   return <>
     <Heading eyebrow="A good place to start">Your health,{ '\n' }at your pace.</Heading>
     <Paragraph muted>Understand a little more. Feel more prepared for what comes next.</Paragraph>
@@ -31,11 +33,13 @@ function reviewLabel(guide) {
 }
 
 function GuideCover({ guide }) {
+  const s = useStyles();
   if (guide.images.length) return <Picture source={recordImage(guide)} decorative />;
   return guide.cover ? <View style={s.guideCover}><Text style={s.coverStep}>{guide.cover.step}</Text><Text style={s.coverLabel}>{guide.cover.label}</Text></View> : null;
 }
 
 function GuideCard(props) {
+  const s = useStyles();
   const { guide, go } = props;
   return <View style={s.card} testID={`guide-card-${guide.id}`}>
     <TouchableOpacity accessibilityRole="button" accessibilityHint="Open guide" onPress={() => go('guide', guide.id)} style={{ gap: 10 }}>
@@ -48,6 +52,7 @@ function GuideCard(props) {
 }
 
 export function Learn(props) {
+  const s = useStyles(), { colors } = useDesign();
   const { catalog, go, guideQuery, setGuideQuery, guideCategory, setGuideCategory, showLegacy, setShowLegacy } = props;
   const { fontScale } = useWindowDimensions();
   const library = catalog.guides.filter((guide) => showLegacy ? Boolean(guide.legacy) : !guide.legacy);
@@ -61,7 +66,7 @@ export function Learn(props) {
     <Subheading>{showLegacy ? 'Legacy draft library' : 'Sourced guides'}</Subheading>
     {showLegacy ? <Notice>These {legacyCount} retained articles await editorial and clinical review. Existing saves still open here.</Notice> : null}
     {legacyCount ? <TextLink title={showLegacy ? 'Back to sourced guides' : `Browse legacy drafts (${legacyCount})`} onPress={() => { setShowLegacy(!showLegacy); setGuideCategory(''); }} /> : null}
-    <Text style={s.label}>Search guides</Text><TextInput accessibilityLabel="Search guides" placeholder="Title, description or topic" placeholderTextColor="#68758b" value={guideQuery} onChangeText={setGuideQuery} style={s.input} maxLength={100} autoCorrect={false} />
+    <Text style={s.label}>Search guides</Text><TextInput accessibilityLabel="Search guides" placeholder="Title, description or topic" placeholderTextColor={colors.muted} value={guideQuery} onChangeText={setGuideQuery} style={s.input} maxLength={100} autoCorrect={false} />
     {guideQuery ? <TextLink title="Clear guide search" onPress={() => setGuideQuery('')} /> : null}
     <Text style={s.label}>Guide category</Text><View style={s.pickerBox}><Picker accessibilityLabel="Guide category" selectedValue={guideCategory} onValueChange={setGuideCategory} style={[s.picker, { minHeight: Math.max(52, 44 * fontScale) }]}><Picker.Item label="All categories" value="" />{categories.map((category) => <Picker.Item key={category} label={category} value={category} />)}</Picker></View>
     <Text accessibilityLiveRegion="polite" style={[s.text, s.muted, s.small]}>{guides.length} {guides.length === 1 ? 'guide' : 'guides'}</Text>
@@ -72,11 +77,13 @@ export function Learn(props) {
 }
 
 function SaveButton({ kind, id, saved, busy, update }) {
+  const s = useStyles();
   const selected = saved?.[kind].includes(id) || false;
   return <Button secondary selected={selected} disabled={!saved || busy} title={selected ? 'Saved on this device · Remove' : `Save ${kind === 'guides' ? 'guide' : 'facility'} on this device`} onPress={() => update('toggle', kind, id)} />;
 }
 
 function ArticleBody({ body }) {
+  const s = useStyles();
   return body.map((block, index) => {
     if (!block.type) return <View key={index} style={{ gap: 10 }}><Subheading>{block.heading}</Subheading><Paragraph>{block.text}</Paragraph></View>;
     if (block.type === 'heading') return <Subheading key={index}>{block.text}</Subheading>;
@@ -87,6 +94,7 @@ function ArticleBody({ body }) {
 }
 
 export function Guide(props) {
+  const s = useStyles();
   const guide = props.catalog.guides.find((item) => item.id === props.route.id);
   if (!guide) return <><Heading>Guide unavailable</Heading><Paragraph>This guide is no longer in the bundled library.</Paragraph><Button title="Open Saved" onPress={() => props.go('saved')} /></>;
   return <>
@@ -101,11 +109,12 @@ export function Guide(props) {
     {guide.sources.length ? <><Paragraph muted small>{guide.legacy ? 'References inherited from the original article; availability, relevance and claims are unverified. External actions remain unavailable offline.' : 'Source details are available offline. Links are shown for reference; this offline build does not open external pages.'}</Paragraph>{guide.sources.map((source) => <View key={source.url} style={{ gap: 4 }}>{source.publisher ? <Paragraph small>{source.publisher}</Paragraph> : null}<Paragraph small>{source.title}</Paragraph><Text selectable style={[s.text, s.small, s.sourceUrl]}>{source.url}</Text>{source.checkedAt ? <Paragraph muted small>Editorial source check: {source.checkedAt}</Paragraph> : null}</View>)}</> : <Paragraph muted small>No references attached yet.</Paragraph>}
     {guide.relatedGuides?.length ? <><Subheading>Keep preparing</Subheading>{guide.relatedGuides.map((id) => props.catalog.guides.find((item) => item.id === id)).filter(Boolean).map((related) => <CardLink key={related.id} title={related.title} description={related.summary} onPress={() => props.go('guide', related.id)} />)}</> : null}
     <View style={s.rule} /><CardLink title="Your visit checklist" description="Keep a short list of general questions." icon="✓" onPress={() => props.go('prepare')} />
-    <CardLink title="Ask AI about this guide" description="AI is unavailable. Continue reading or searching." icon="✧" onPress={() => props.go('ask')} />
+    {!guide.legacy && guide.review.status === 'source-checked' ? <CardLink title="Ask about this guide" description="Select this guide for a fictional conversation." icon={'\u2727'} onPress={() => props.askAbout(guide.id)} /> : <Notice info>This draft is unavailable as conversation context. You can keep reading or choose a sourced guide.</Notice>}
   </>;
 }
 
 export function FirstAid({ catalog, go }) {
+  const s = useStyles();
   return <><Heading eyebrow="Always easy to find">First aid.</Heading><Paragraph muted>Choose a situation to open its guide.</Paragraph><Picture source={illustrations.firstAid} label="Original first-aid photograph" article />
     <Notice>Guidance is awaiting qualified review. This private test does not provide first-aid instructions or an emergency contact action.</Notice>
     {catalog.firstAid.map((guide) => <CardLink key={guide.id} title={guide.title} description="Awaiting review" image={recordImage(guide)} onPress={() => go('firstAidDetail', guide.id)} />)}
@@ -113,6 +122,7 @@ export function FirstAid({ catalog, go }) {
 }
 
 export function FirstAidDetail({ catalog, route, go }) {
+  const s = useStyles();
   const guide = catalog.firstAid.find((item) => item.id === route.id);
   return <><Heading eyebrow="First aid">{guide.title}</Heading><Image source={recordImage(guide)} accessibilityLabel="Original first-aid illustration" resizeMode="contain" style={s.aidImage} /><Pill draft>Draft · Not reviewed</Pill>
     <View style={s.card}><Subheading>Reviewed steps will appear here.</Subheading><Paragraph>First-aid content needs qualified review before it can be used.</Paragraph><Paragraph muted small>Regional contact: awaiting verification.</Paragraph></View>
@@ -121,12 +131,14 @@ export function FirstAidDetail({ catalog, route, go }) {
 }
 
 export function FacilityCard({ facility, go }) {
+  const s = useStyles();
   return <TouchableOpacity accessibilityRole="button" onPress={() => go('facility', facility.id)} style={s.card}>
     <Pill>Fictional</Pill><Text style={s.h3}>{facility.name}</Text>{facility.branchLabel ? <Text style={s.label}>{facility.branchLabel}</Text> : null}<Paragraph muted small>{facility.facilityType} · {facility.area}</Paragraph><Paragraph small>{facility.address}</Paragraph><Paragraph muted small>{facility.serviceTags?.length ? `Sample services: ${facility.serviceTags.join(' · ')}` : 'Services not supplied'}</Paragraph>
   </TouchableOpacity>;
 }
 
 export function Care({ catalog, go, filters, setFilters }) {
+  const s = useStyles(), { colors } = useDesign();
   const { fontScale } = useWindowDimensions();
   const results = filterFacilities(catalog.facilities, filters);
   const reset = () => setFilters({ query: '', area: '', facilityType: '', service: '' });
@@ -137,7 +149,7 @@ export function Care({ catalog, go, filters, setFilters }) {
   ];
   return <><Heading eyebrow="Find care">Find your next point of care.</Heading><Paragraph muted>Start with an area or the service you are looking for.</Paragraph>
     <Notice info>Fictional directory · Sample areas only. These facilities cannot be contacted or visited.</Notice>
-    <Text style={s.label}>Search facilities</Text><TextInput accessibilityLabel="Search facilities" placeholder="Name, area or service" placeholderTextColor="#68758b" style={s.input} value={filters.query} onChangeText={(query) => setFilters({ ...filters, query })} maxLength={100} autoCorrect={false} />
+    <Text style={s.label}>Search facilities</Text><TextInput accessibilityLabel="Search facilities" placeholder="Name, area or service" placeholderTextColor={colors.muted} style={s.input} value={filters.query} onChangeText={(query) => setFilters({ ...filters, query })} maxLength={100} autoCorrect={false} />
     <View style={s.filterRow}>{fields.map(([key, label, all, values]) => <View key={key} style={[s.filterField, (fontScale > 1.3 || key === 'service') && { flexBasis: '100%' }]}><Text style={s.label}>{label}</Text><View style={s.pickerBox}><Picker accessibilityLabel={label} mode="dropdown" selectedValue={filters[key]} onValueChange={(value) => setFilters({ ...filters, [key]: value })} style={[s.picker, { minHeight: Math.max(52, 44 * fontScale) }]}><Picker.Item label={all} value="" />{values.map((value) => <Picker.Item key={value} label={value} value={value} />)}</Picker></View></View>)}</View>
     <TextLink title="Reset filters" onPress={reset} /><Text accessibilityLiveRegion="polite" style={[s.text, s.muted, s.small]}>{results.length} {results.length === 1 ? 'facility' : 'facilities'}</Text>
     {results.length ? results.map((facility) => <FacilityCard key={facility.id} facility={facility} go={go} />) : <View style={s.empty}><Subheading>No matching facilities</Subheading><Paragraph>This sample directory has limited coverage. Try another area or service.</Paragraph><Button secondary title="Clear all filters" onPress={reset} /></View>}
@@ -146,6 +158,7 @@ export function Care({ catalog, go, filters, setFilters }) {
 }
 
 export function Facility(props) {
+  const s = useStyles();
   const facility = props.catalog.facilities.find((item) => item.id === props.route.id);
   const position = locationCandidates([facility])[0];
   return <><Heading eyebrow="Facility detail">{facility.name}</Heading>{facility.branchLabel ? <Text style={s.h3}>{facility.branchLabel}</Text> : null}<View style={s.row}><Pill>{facility.facilityType}</Pill><Pill>{facility.area}</Pill></View>
@@ -155,11 +168,12 @@ export function Facility(props) {
     <Subheading>Contact & hours</Subheading><View style={s.card}><Text style={s.h3}>Contact unavailable</Text><Paragraph muted small>No official contact is supplied for this branch. Calling and booking are disabled in this test.</Paragraph><Text style={s.h3}>Opening hours unavailable</Text><Paragraph muted small>Hours have not been supplied. No opening status is assumed.</Paragraph></View>
     <Subheading>Map & directions</Subheading><View style={s.card}><Text style={s.h3}>Map unavailable</Text><Paragraph muted small>{position ? 'A sourced position is recorded, but a map is not enabled in this test.' : 'No verified coordinates are supplied for this branch. No pin is shown.'}</Paragraph><Text style={s.h3}>Directions unavailable</Text><Paragraph muted small>This fictional location cannot be visited. No route or external destination is available.</Paragraph></View>
     <Subheading>Source & verification</Subheading><Paragraph muted small>Bundled fictional fixture · Not verified against a real facility. Snapshot: {props.catalog.snapshot.updatedAt}.</Paragraph>
-    <View style={s.rule} /><CardLink title="Prepare for a visit" description="Think through the questions you want to ask." icon="✓" onPress={() => props.go('prepare')} />
+    <View style={s.rule} /><Button title="Plan a sample visit here" onPress={() => props.go('planVisit', facility.id)} /><CardLink title="Prepare for a visit" description="Think through the questions you want to ask." icon="✓" onPress={() => props.go('prepare')} />
   </>;
 }
 
 export function Prepare({ saved, busy, update, go }) {
+  const s = useStyles();
   return <><Heading eyebrow="Visit preparation">A few questions to take with you.</Heading><Paragraph muted>Use this as a general planning checklist. You do not need to enter health details.</Paragraph>
     {QUESTIONS.map((question) => { const checked = saved?.checklist.includes(question.id) || false; return <TouchableOpacity key={question.id} accessibilityRole="checkbox" accessibilityLabel={question.text} aria-checked={checked} aria-disabled={!saved || busy} disabled={!saved || busy} onPress={() => update('toggle', 'checklist', question.id)} style={[s.card, s.cardRow]}><Text accessible={false} allowFontScaling={false} style={[s.checkbox, checked && s.checked]}>{checked ? '✓' : ''}</Text><View style={s.grow}><Paragraph>{question.text}</Paragraph></View></TouchableOpacity>; })}
     <Subheading>Questions from the guides</Subheading>
@@ -179,6 +193,7 @@ export function Prepare({ saved, busy, update, go }) {
 }
 
 export function Saved({ catalog, saved, go, update, busy }) {
+  const s = useStyles();
   const guides = catalog.guides.filter((item) => saved?.guides.includes(item.id));
   const facilities = catalog.facilities.filter((item) => saved?.facilities.includes(item.id));
   return <><Heading eyebrow="Saved">Keep what helps you.</Heading><Paragraph muted>Saved on this device. No account or sync.</Paragraph><Subheading>Guides</Subheading>
@@ -192,10 +207,12 @@ export function Saved({ catalog, saved, go, update, busy }) {
 }
 
 export function Ask({ go }) {
+  const s = useStyles();
   return <><Heading eyebrow="Ask AI">Understand a guide together.</Heading><View style={s.card}><Subheading>AI is unavailable.</Subheading><Paragraph>You can read the guide or search the library offline.</Paragraph><Paragraph muted small>A connected guide will need reviewed source material. Diagnosis, treatment choices and clinical triage are outside this feature.</Paragraph></View><Button title="Read the guide" onPress={() => go('guide', 'prepare-visit')} /><Button secondary title="Search the library" onPress={() => go('learn')} /></>;
 }
 
 export function Topic(props) {
+  const s = useStyles();
   const { route, catalog } = props;
   const topic = topics.find((item) => item.id === route.id);
   const guides = catalog.guides.filter((guide) => guide.topics.includes(route.id));
