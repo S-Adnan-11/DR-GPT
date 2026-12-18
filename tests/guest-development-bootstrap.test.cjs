@@ -1,8 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { transformSync } = require('@babel/core');
-const { createRequire } = require('node:module');
-const { resolve } = createRequire(require.resolve('metro'))('metro-resolver');
+const { resolve } = require('@expo/metro/metro-resolver');
 const { getDefaultConfig } = require('expo/metro-config');
 const { guestProfile } = require('../scripts/guest-profile.cjs');
 const policy = require('../src/guest/policy'), development = require('../src/guest/development');
@@ -46,7 +45,7 @@ function bootstrap(configuration, debug = true, platform = 'android') {
       vm.runInNewContext(fs.readFileSync(runtime, 'utf8'), { module, require: load }, { filename: runtime });
       return module.exports;
     }
-    if (name === 'react-native/Libraries/Core/InitializeCore') {
+    if (name === 'react-native/setup-env') {
       assert.notEqual(platform, 'web', 'Web must not import native core');
       initialized = true;
       // Native startup may reach the entry module before these lazy globals exist.

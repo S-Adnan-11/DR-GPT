@@ -17,6 +17,8 @@ const text = (value, max) => typeof value === 'string' && value.trim().length > 
 const identifier = (value) => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(value);
 const unique = (values) => new Set(values).size === values.length;
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const contextIdentity = (context) => JSON.stringify([context.guideIds,
+  context.selectedExcerpts.map(({ id, kind, reviewed, text }) => [id, kind, reviewed, text])]);
 function freeze(value) { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
 function bytes(value) {
   let length = 0;
@@ -126,7 +128,7 @@ function createConversation({ catalog, adapter = deterministicAdapter, id, now =
   const corpus = createReferenceCorpus(catalog), listeners = new Set();
   const identity = typeof id === 'function' ? id() : id || `local-${now()}-${++sequence}`;
   if (!identifier(identity) || identity.length > 80 || typeof adapter !== 'function') throw new TypeError('Invalid local conversation configuration.');
-  let value = freeze({ generation: 0, status: 'idle', messages: [], context: { guideIds: [], selectedExcerpts: [] }, error: null });
+  let value = freeze({ generation: 0, status: 'idle', messages: [], historyStartIndex: 0, context: { guideIds: [], selectedExcerpts: [] }, error: null });
   let operation = null, requestNumber = 0;
   function publish(change) {
     value = freeze({ ...value, ...change });
@@ -138,12 +140,15 @@ function createConversation({ catalog, adapter = deterministicAdapter, id, now =
     return value.generation + 1;
   }
   function cancel() { const generation = invalidate(); return publish({ generation, status: 'cancelled', error: null }); }
-  function reset() { const generation = invalidate(); return publish({ generation, status: 'idle', messages: [], context: { guideIds: [], selectedExcerpts: [] }, error: null }); }
+  function reset() { const generation = invalidate(); return publish({ generation, status: 'idle', messages: [], historyStartIndex: 0, context: { guideIds: [], selectedExcerpts: [] }, error: null }); }
   function setContext(context) {
     const generation = invalidate();
     try {
       if (!validateContext(context, corpus)) { publish({ generation, status: 'unavailable', error: 'Choose available guides and review the selected text before continuing.' }); return false; }
-      publish({ generation, status: 'idle', context: freeze(clone(context)), error: null }); return true;
+      // Old answers can quote removed context. Keep the visible transcript, but never
+      // carry any part of that earlier exchange across a changed context selection.
+      const historyStartIndex = contextIdentity(context) === contextIdentity(value.context) ? value.historyStartIndex : value.messages.length;
+      publish({ generation, status: 'idle', context: freeze(clone(context)), historyStartIndex, error: null }); return true;
     } catch { publish({ generation, status: 'unavailable', error: 'This context could not be selected.' }); return false; }
   }
   async function send(question) {
@@ -154,7 +159,7 @@ function createConversation({ catalog, adapter = deterministicAdapter, id, now =
     const task = context.selectedExcerpts.some((excerpt) => excerpt.kind === 'document') ? 'explain-document'
       : context.selectedExcerpts.length ? 'summarise-visit-notes' : context.guideIds.length ? 'explain-guide' : 'general-information';
     const checked = validateRequest({ schemaVersion: 1, requestId, task, locale: 'en', policyVersion: POLICY_VERSION,
-      corpusRevision: corpus.revision, generation, question, history: value.messages.slice(-LIMITS.historyMessages).map(({ role, text: body }) => ({ role, text: body })), context }, corpus);
+      corpusRevision: corpus.revision, generation, question, history: value.messages.slice(value.historyStartIndex).slice(-LIMITS.historyMessages).map(({ role, text: body }) => ({ role, text: body })), context }, corpus);
     if (!checked.ok) return publish({ generation, status: 'unavailable', error: checked.error });
     const request = checked.request, references = freeze(retrieveReferences(request, corpus));
     const controller = typeof AbortController === 'function' ? new AbortController() : null;

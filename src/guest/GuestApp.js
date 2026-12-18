@@ -1,46 +1,76 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, ScrollView, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { startupError, assertGuestMode, developmentBuild } from './runtime';
-import { Home, Learn, Guide, FirstAid, FirstAidDetail, Care, Facility, Prepare, Saved, Ask, Topic } from './screens';
-import s, { colors } from './styles';
+import { Learn, Guide, FirstAid, FirstAidDetail, Care, Facility, Prepare, Saved, Topic } from './screens';
+import { useStyles } from './styles';
 import { Notice } from './components';
+import { ThemeProvider, DraftProvider, useDesign } from './care/design';
+import { Today, Conversation, KeepQuestion, MyCare, NewThread, Thread, PlanVisit, Visit, DocumentReview } from './care/CareScreens';
 import { VisitQuestions, VisitQuestion } from './VisitQuestionScreens';
+import { createWorkspaceAdapter } from './care/workspaceAdapter';
 const { createGuestStore } = require('./store');
+const { createWorkspace } = require('./care/workspace');
+const { createConversation } = require('./care/conversation');
 const { createRouter, HOME } = require('./router');
 const catalog = require('../catalog/guestCatalog');
 const router = createRouter(catalog);
-const screens = { home: Home, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, ask: Ask, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
-const tabs = [['home', 'Home', '⌂'], ['learn', 'Learn', '≡'], ['care', 'Find care', '⌖'], ['saved', 'Saved', '♡']];
+const screens = { home: Today, ask: Conversation, myCare: MyCare, thread: Thread, visit: Visit, planVisit: PlanVisit, newThread: NewThread, keepQuestion: KeepQuestion, documentReview: DocumentReview, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
+const tabs = [['home', 'Today', '\u2302'], ['ask', 'Ask', '\u2727'], ['care', 'Find care', '\u2316'], ['learn', 'Learn', '\u2261'], ['myCare', 'My care', '\u2661']];
 
 function GuestRoot() {
+  const s = useStyles();
   const [history, setHistory] = useState([HOME]);
   const [saved, setSaved] = useState(null), [busy, setBusy] = useState(false), [feedback, setFeedback] = useState('');
-  const [guideQuery, setGuideQuery] = useState('');
-  const [guideCategory, setGuideCategory] = useState('');
-  const [showLegacy, setShowLegacy] = useState(false);
+  const [guideQuery, setGuideQuery] = useState(''), [guideCategory, setGuideCategory] = useState(''), [showLegacy, setShowLegacy] = useState(false);
   const [filters, setFilters] = useState({ query: '', area: '', facilityType: '', service: '' });
+  const [askDraft, setAskDraft] = useState(''), [proposal, setProposal] = useState(null);
   const store = useMemo(() => createGuestStore({ storage: AsyncStorage, catalog, assertEnabled: assertGuestMode }), []);
-  const { fontScale } = useWindowDimensions();
+  const workspace = useMemo(() => createWorkspace({ adapter: createWorkspaceAdapter(AsyncStorage), catalog }), []);
+  const conversation = useMemo(() => createConversation({ catalog }), []);
+  const [care, setCare] = useState(() => workspace.snapshot()), [chat, setChat] = useState(() => conversation.state());
+  const { fontScale, width } = useWindowDimensions();
   const scroll = useRef(null), route = history[history.length - 1], Screen = screens[route.name];
-  const active = router.activeTab(route, history);
+  const routeRef = useRef(route); routeRef.current = route;
+  const active = router.activeTab(route, history), activeName = active === 'saved' ? 'myCare' : active;
 
   useEffect(() => {
     let mounted = true;
     store.load().then((value) => { if (mounted) setSaved(value); });
-    return () => { mounted = false; };
-  }, [store]);
+    const unsubscribeCare = workspace.subscribe((value) => { if (mounted) setCare(value); });
+    const unsubscribeChat = conversation.subscribe((value) => { if (mounted) setChat(value); });
+    workspace.load();
+    return () => { mounted = false; unsubscribeCare(); unsubscribeChat(); conversation.cancel(); workspace.close?.().catch(() => {}); };
+  }, [store, workspace, conversation]);
+  function invalidatePending() { if (conversation.state().status === 'pending') conversation.cancel(); }
+  function back() { Keyboard.dismiss(); invalidatePending(); setFeedback(''); setHistory((value) => router.back(value)); }
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (Keyboard.isVisible?.()) { Keyboard.dismiss(); return true; }
       if (history.length === 1) return false;
-      Keyboard.dismiss(); setHistory((value) => router.back(value)); setFeedback(''); return true;
+      back(); return true;
     });
     return () => subscription.remove();
-  }, [history]);
+  }, [history, conversation]);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [route.name, route.id]);
 
-  function go(name, id) { Keyboard.dismiss(); setFeedback(''); setHistory((value) => router.navigate(value, id === undefined ? { name } : { name, id })); }
+  function go(name, id) { Keyboard.dismiss(); invalidatePending(); setFeedback(''); setHistory((value) => router.navigate(value, id === undefined ? { name } : { name, id })); }
+  function askAbout(id) {
+    const accepted = conversation.setContext({ guideIds: [id], selectedExcerpts: [] });
+    if (accepted === false) { setFeedback('This guide is unavailable as conversation context. You can keep reading.'); return; }
+    Keyboard.dismiss(); setFeedback('');
+    setHistory((value) => router.navigate(value, { name: 'ask' }, { preserveOrigin: true }));
+  }
+  async function sendQuestion() {
+    const question = askDraft.trim();
+    if (!question || conversation.state().status === 'pending') return;
+    if (routeRef.current.name !== 'ask') go('ask');
+    try { const result = conversation.send(question); if (conversation.state().status === 'pending') setAskDraft(''); await result; }
+    catch { setFeedback('The fictional response could not be prepared. Your guides and plans are still here.'); }
+  }
+  function revealAnswer(y) { if (routeRef.current.name === 'ask') scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: false }); }
+  function keepQuestion(value) { setProposal({ ...value }); go('keepQuestion'); }
   async function update(operation, ...args) {
     setBusy(true);
     try {
@@ -50,23 +80,27 @@ function GuestRoot() {
     finally { setBusy(false); }
   }
 
-  return <View style={s.shell}>
+  return <KeyboardAvoidingView style={s.shell} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={s.header}>
       <View style={s.headerRow}><TouchableOpacity accessibilityRole="button" accessibilityLabel="DR. GPT home" onPress={() => go('home')} style={s.brand}><Text accessible={false} allowFontScaling={false} style={s.brandMark}>+</Text><Text style={s.brandText}>DR. GPT</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => go('firstAid')} style={s.aidAction}><Text style={s.aidText}>First aid</Text></TouchableOpacity></View>
-      <Text style={s.privateLabel}>{developmentBuild() ? 'Development · Fictional directory · Metro only' : 'Private guest test · Fictional directory · Offline'}</Text>
-      {history.length > 1 ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={() => { Keyboard.dismiss(); setFeedback(''); setHistory((value) => router.back(value)); }}><Text style={s.backText}>← Back</Text></TouchableOpacity> : null}
+      <Text style={s.privateLabel}>{developmentBuild() ? 'Fictional data only · Private development' : 'Fictional data only · Private offline practice'}</Text>
+      {history.length > 1 ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={back}><Text style={s.backText}>Back</Text></TouchableOpacity> : null}
     </View>
-    <ScrollView ref={scroll} testID="guest-content" style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} testID="guest-content" style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       {saved?.status === 'unreadable' ? <Notice>Saved items could not be read. You can continue and save again.</Notice> : null}
       {saved?.status === 'session' ? <Notice>Device storage is unavailable. Changes last only while this app stays open.</Notice> : null}
+      {care.status === 'session' ? <Notice info>Fictional care plans last only while this app stays open. Your existing saved guides are kept separately.</Notice> : null}
+      {care.error ? <Notice>{care.error}</Notice> : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={s.feedback}>{feedback}</Text> : null}
-      <Screen {...{ catalog, go, route, saved, busy, update, filters, setFilters, guideQuery, setGuideQuery, guideCategory, setGuideCategory, showLegacy, setShowLegacy }} />
+      <Screen key={route.name + ':' + (route.id || '')} {...{ catalog, go, route, saved, busy, update, filters, setFilters, guideQuery, setGuideQuery, guideCategory, setGuideCategory, showLegacy, setShowLegacy, workspace, care, chat, conversation, askDraft, setAskDraft, sendQuestion, askAbout, keepQuestion, proposal, revealAnswer }} clearProposal={() => setProposal(null)} />
     </ScrollView>
-    <View accessibilityRole="tablist" style={s.nav}>{tabs.map(([name, label, symbol]) => <TouchableOpacity key={name} accessibilityRole="tab" accessibilityLabel={label} aria-selected={active === name} onPress={() => go(name)} style={[s.tab, { width: fontScale > 1.4 ? '50%' : '25%' }]}><View style={[s.tabInner, active === name && s.activeTab]}><Text accessible={false} style={[s.tabIcon, active === name && s.activeText]}>{symbol}</Text><Text style={[s.tabText, active === name && s.activeText]}>{label}</Text></View></TouchableOpacity>)}</View>
-  </View>;
+    <View accessibilityRole="tablist" style={s.nav}>{tabs.map(([name, label, symbol]) => <TouchableOpacity key={name} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: activeName === name }} aria-selected={activeName === name} onPress={() => go(name)} style={[s.tab, { width: fontScale > 1.4 || width < 360 ? '33.333%' : '20%' }]}><View style={[s.tabInner, activeName === name && s.activeTab]}><Text accessible={false} allowFontScaling={false} style={[s.tabIcon, activeName === name && s.activeText]}>{symbol}</Text><Text style={[s.tabText, activeName === name && s.activeText]}>{label}</Text></View></TouchableOpacity>)}</View>
+  </KeyboardAvoidingView>;
 }
-
+function AppSurface() {
+  const error = startupError(), s = useStyles(), { colors, scheme } = useDesign();
+  return <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={s.safe}><StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} backgroundColor={colors.background} />{error ? <View style={s.content}><Text accessibilityRole="header" style={s.h1}>Test configuration unavailable</Text><Text style={s.text}>{error}</Text></View> : <GuestRoot />}</SafeAreaView>;
+}
 export default function GuestApp() {
-  const error = startupError();
-  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={s.safe}><StatusBar barStyle="dark-content" backgroundColor={colors.background} />{error ? <View style={s.content}><Text accessibilityRole="header" style={s.h1}>Test configuration unavailable</Text><Text style={s.text}>{error}</Text></View> : <GuestRoot />}</SafeAreaView></SafeAreaProvider>;
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><ThemeProvider><DraftProvider><AppSurface /></DraftProvider></ThemeProvider></SafeAreaProvider>;
 }

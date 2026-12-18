@@ -89,6 +89,82 @@ test('reviewed document text stays distinct, byte-for-byte, and cannot become an
   assert.equal(conversation.setContext({ guideIds: [], selectedExcerpts: [{ ...excerpt, url: 'https://example.invalid' }] }), false);
 });
 
+test('removing document context excludes its entire earlier exchange from later request history', async () => {
+  const received = [], marker = 'REMOVED-FICTIONAL-EXCERPT-123';
+  const conversation = createConversation({ catalog, adapter(input, options) { received.push(input); return deterministicAdapter(input, options); } });
+  conversation.setContext({ guideIds: [], selectedExcerpts: [{ id: 'document-1', kind: 'document', reviewed: true, text: marker + ': 4.7 example units.' }] });
+  await conversation.send('Explain ' + marker + '.');
+  const earlier = conversation.state().messages;
+  assert.ok(earlier.some((message) => message.text.includes(marker)));
+  conversation.setContext({ guideIds: [], selectedExcerpts: [] });
+  assert.equal(conversation.state().historyStartIndex, earlier.length);
+  assert.deepEqual(conversation.state().messages, earlier, 'Keep the earlier exchange visible until the person resets it.');
+  await conversation.send('Help me prepare for an appointment.');
+  assert.deepEqual(received.at(-1).history, []);
+  assert.ok(!JSON.stringify(received.at(-1)).includes(marker));
+  await conversation.send('Make it shorter.');
+  assert.equal(received.at(-1).history.length, 2);
+  assert.ok(!JSON.stringify(received.at(-1)).includes(marker));
+  assert.equal(answer(conversation.state()).sources[0].guideId, 'prepare-visit');
+  assert.equal(conversation.state().messages.length, earlier.length + 4);
+  conversation.reset();
+  assert.equal(conversation.state().historyStartIndex, 0);
+  assert.deepEqual(conversation.state().messages, []);
+});
+
+test('editing a reviewed excerpt with the same ID starts new history and never reuses the old value', async () => {
+  const received = [], selected = { id: 'document-1', kind: 'document', reviewed: true, text: 'Fictional old value 4.7 example units.' };
+  const conversation = createConversation({ catalog, adapter(input, options) { received.push(input); return deterministicAdapter(input, options); } });
+  conversation.setContext({ guideIds: [], selectedExcerpts: [selected] });
+  await conversation.send('Explain this wording.');
+  conversation.setContext({ guideIds: [], selectedExcerpts: [{ ...selected, text: 'Fictional corrected value 8.3 example units.' }] });
+  await conversation.send('Explain the corrected wording.');
+  assert.deepEqual(received.at(-1).history, []);
+  assert.equal(received.at(-1).context.selectedExcerpts[0].text, 'Fictional corrected value 8.3 example units.');
+  assert.ok(!JSON.stringify(received.at(-1)).includes('4.7'));
+  assert.equal(answer(conversation.state()).sections[0].text, 'Fictional corrected value 8.3 example units.');
+});
+
+test('guide changes exclude old exchanges while identical and invalid selections preserve current follow-ups', async () => {
+  const received = [];
+  const conversation = createConversation({ catalog, adapter(input, options) { received.push(input); return deterministicAdapter(input, options); } });
+  conversation.setContext({ guideIds: ['prepare-visit'], selectedExcerpts: [] });
+  await conversation.send('Help me prepare for an appointment.');
+  conversation.setContext({ guideIds: ['test-questions'], selectedExcerpts: [] });
+  await conversation.send('Explain this guide.');
+  assert.deepEqual(received.at(-1).history, []);
+  const boundary = conversation.state().historyStartIndex;
+  // Object property order is not a context change.
+  conversation.setContext({ selectedExcerpts: [], guideIds: ['test-questions'] });
+  assert.equal(conversation.state().historyStartIndex, boundary);
+  assert.equal(conversation.setContext({ guideIds: ['unavailable-guide'], selectedExcerpts: [] }), false);
+  assert.equal(conversation.state().historyStartIndex, boundary);
+  await conversation.send('Make it simpler.');
+  assert.equal(received.at(-1).history.length, 2);
+  assert.equal(received.at(-1).history[0].text, 'Explain this guide.');
+  assert.ok(answer(conversation.state()).sources.every((source) => source.guideId === 'test-questions'));
+});
+
+test('a late reply after context removal cannot cross the new history boundary', async () => {
+  const received = [], marker = 'FICTIONAL-REMOVED-PENDING-TEXT';
+  let release;
+  const conversation = createConversation({ catalog, adapter(input, options) {
+    received.push(input);
+    if (received.length === 1) return new Promise((resolve) => { release = () => resolve(deterministicAdapter(input, options)); });
+    return deterministicAdapter(input, options);
+  } });
+  conversation.setContext({ guideIds: [], selectedExcerpts: [{ id: 'document-1', kind: 'document', reviewed: true, text: marker }] });
+  const pending = conversation.send('Explain ' + marker + '.'); await turn();
+  conversation.setContext({ guideIds: [], selectedExcerpts: [] });
+  await pending;
+  await conversation.send('Help me prepare for an appointment.');
+  const current = conversation.state();
+  assert.deepEqual(received.at(-1).history, []);
+  assert.ok(!JSON.stringify(received.at(-1)).includes(marker));
+  release(); await turn(); await turn();
+  assert.equal(conversation.state(), current);
+});
+
 test('unsupported terms and clinical requests yield useful limits without invented factual answers', async () => {
   const conversation = createConversation({ catalog });
   const unknown = await conversation.send('What is an unfamiliar blood test called Zed-42?');

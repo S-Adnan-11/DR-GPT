@@ -49,7 +49,15 @@ test('deleting a thread unlinks records; deleting a visit preserves questions an
   await w.addQuestion({ threadId, visitId, text: 'Fictional question?' });
   await w.saveReminder({ threadId, visitId, kind: 'visit', title: 'Visit', when: '2026-12-20T08:00:00Z', confirmed: true });
   await w.deleteRecord('threads', threadId); assert.equal(w.snapshot().questions.length, 1); assert.equal(w.snapshot().questions[0].threadId, null);
-  await w.deleteRecord('visits', visitId); assert.equal(w.snapshot().questions[0].visitId, null); assert.equal(w.snapshot().reminders[0].status, 'cancelled');
+  await w.deleteRecord('visits', visitId); assert.equal(w.snapshot().questions[0].visitId, null); assert.equal(w.snapshot().reminders[0].status, 'cancel-pending');
+});
+test('all visit creation and editing paths reject duplicate planned identities', async () => {
+  const { workspace: w } = setup(); await w.createThread({ title: 'Plan' }); const threadId = w.snapshot().threads[0].id;
+  await w.createVisit({ threadId, title: 'One' }); await w.createVisit({ threadId, title: 'Two' });
+  await assert.rejects(w.updateVisit(w.snapshot().visits[1].id, { title: 'One' }), { code: 'duplicate' });
+  await assert.rejects(w.confirmQuestion({ threadId, newVisitTitle: 'One', text: 'Fictional?' }), { code: 'duplicate' });
+  assert.equal(w.snapshot().visits.length, 2); assert.equal(w.snapshot().questions.length, 0);
+  await assert.rejects(w.updateVisit(w.snapshot().visits[0].id, { when: '2026-02-31T09:00:00Z' }), { code: 'invalid' });
 });
 test('past reminders are expired and saving never claims OS scheduling or medicine adherence', async () => {
   const { workspace: w } = setup();
@@ -75,4 +83,31 @@ test('legacy import retains saved and retired IDs, checklist meaning and input u
   assert.deepEqual(reopened.questions.filter((q) => q.legacyQuestionId).map((q) => [q.legacyQuestionId, q.checked]), [['question-0', false], ['question-1', true], ['question-2', false]]);
   assert.equal(reopened.questions.find((q) => q.legacyVisitQuestionId === 'ask-about-test').guideId, 'test-questions');
   await assert.rejects(w.importLegacy(legacy), { code: 'already-imported' });
+});
+test('new visit and thread confirmation is atomic and persisted flags cannot invent verified care', async () => {
+  const { workspace: w, adapter } = setup();
+  await assert.rejects(w.confirmVisit({ newThreadTitle: 'Plan', title: '', timeZone: 'Africa/Lagos' }));
+  assert.equal(w.snapshot().threads.length, 0);
+  await w.confirmVisit({ newThreadTitle: 'Plan', title: 'Fictional visit', timeZone: 'Africa/Lagos' });
+  assert.equal(w.snapshot().visits[0].threadId, w.snapshot().threads[0].id);
+  const corrupt = await adapter.read(); corrupt.visits[0].bookingConfirmed = true;
+  await adapter.write(corrupt); const reopened = createWorkspace({ adapter });
+  assert.equal((await reopened.load()).status, 'unreadable');
+  await assert.rejects(reopened.createThread({ title: 'Overwrite' })); assert.equal((await adapter.read()).visits[0].bookingConfirmed, true);
+});
+test('reminder persistence compares revisions so an old scheduler cannot reverse a confirmed cancellation', async () => {
+  const { workspace: w } = setup(); await w.saveReminder({ kind: 'follow-up', title: 'Fictional follow-up', when: '2026-12-20T08:00:00Z', confirmed: true });
+  const original = w.snapshot().reminders[0]; await w.updateReminder(original.id, { confirmed: true, cancelled: true });
+  assert.equal(await w.reminderStorage.update(original.id, { status: 'scheduled', platformId: `drgpt:${original.id}` }, { expectedRevision: original.revision }), false);
+  assert.equal(w.snapshot().reminders[0].status, 'cancel-pending');
+  assert.equal(await w.reminderStorage.update(original.id, { status: 'cancelled', platformId: null }, { expectedRevision: w.snapshot().reminders[0].revision }), true);
+  assert.equal(w.snapshot().reminders[0].status, 'cancelled');
+});
+test('unavailable workspace storage cannot supply cached reminder records to a scheduler', async () => {
+  const { workspace: w, adapter } = setup();
+  await w.saveReminder({ kind: 'follow-up', title: 'Fictional follow-up', when: '2026-12-20T08:00:00Z', confirmed: true });
+  const reminder = w.snapshot().reminders[0]; adapter.read = async () => { throw Error('locked'); }; adapter.write = async () => { throw Error('locked'); };
+  await assert.rejects(w.createThread({ title: 'Unconfirmed' }));
+  await assert.rejects(w.reminderStorage.list(), { code: 'unavailable' });
+  await assert.rejects(w.reminderStorage.get(reminder.id), { code: 'unavailable' });
 });
