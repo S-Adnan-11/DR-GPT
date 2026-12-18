@@ -6,7 +6,7 @@ module.exports = () => {
   const permissions = profile.development ? blockedPermissions.filter((name) => !['android.permission.INTERNET', 'android.permission.ACCESS_NETWORK_STATE'].includes(name)) : blockedPermissions;
   return {
     name: profile.name, slug: profile.scheme, scheme: profile.scheme,
-    version: '1.0.0', orientation: 'portrait', userInterfaceStyle: 'light', newArchEnabled: true,
+    version: '1.0.0', orientation: 'portrait', userInterfaceStyle: 'automatic', newArchEnabled: true,
     icon: './assets/icon.png',
     splash: { image: './assets/logo.png', resizeMode: 'contain', backgroundColor: '#fbfaf7' },
     android: {
@@ -16,6 +16,8 @@ module.exports = () => {
     ios: { bundleIdentifier: profile.applicationId, supportsTablet: true },
     extra: { guest: profile.runtime },
     updates: { enabled: false }, plugins: [
+      ['expo-sqlite', { useSQLCipher: true }],
+      ['expo-secure-store', { configureAndroidBackup: false }],
       ...(profile.development ? [['expo-dev-client', { launchMode: 'most-recent', addGeneratedScheme: false }]] : []),
       ['./plugins/withOfflineGuest', profile],
     ],

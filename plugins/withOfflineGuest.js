@@ -28,6 +28,7 @@ function withOfflineGuest(config, profile = {}) {
     application.$['android:allowBackup'] = 'false';
     application.$['android:usesCleartextTraffic'] = 'false';
     application.$['android:fullBackupContent'] = 'false';
+    application.$['android:dataExtractionRules'] = '@xml/guest_no_backup';
     if (development) application.$['android:networkSecurityConfig'] = '@xml/guest_development_network';
     return result;
   });
@@ -39,9 +40,19 @@ function withOfflineGuest(config, profile = {}) {
   });
   config = withSettingsGradle(config, (result) => {
     const excluded = [...require('../package.json').expo.autolinking.exclude, ...(development ? [] : developmentModules)];
-    result.modResults.contents = result.modResults.contents.replace(/useExpoModules\([^)]*\)/g, `useExpoModules([exclude: ${JSON.stringify(excluded)}])`);
+    if (result.modResults.contents.includes('expoAutolinking.useExpoModules')) {
+      result.modResults.contents = result.modResults.contents.replace(/^[ \t]*expoAutolinking\.exclude\s*=\s*\[[^\r\n]*\]\r?\n/gm, '');
+      result.modResults.contents = result.modResults.contents.replace(/expoAutolinking\.useExpoModules\([^)]*\)/g, `expoAutolinking.exclude = ${JSON.stringify(excluded)}\nexpoAutolinking.useExpoModules()`);
+    } else result.modResults.contents = result.modResults.contents.replace(/useExpoModules\([^)]*\)/g, `useExpoModules([exclude: ${JSON.stringify(excluded)}])`);
     return result;
   });
+  config = withDangerousMod(config, ['android', async (result) => {
+    const directory = path.join(result.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+    await fs.mkdir(directory, { recursive: true });
+    const exclusions = ['root', 'file', 'database', 'sharedpref', 'external', 'device_root', 'device_file', 'device_database', 'device_sharedpref'].map((domain) => `<exclude domain="${domain}" path="."/>`).join('');
+    await fs.writeFile(path.join(directory, 'guest_no_backup.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules><cloud-backup>${exclusions}</cloud-backup><device-transfer>${exclusions}</device-transfer></data-extraction-rules>\n`);
+    return result;
+  }]);
   if (development) config = withDangerousMod(config, ['android', async (result) => {
     const host = new URL(profile.runtime.metroOrigin).hostname;
     const directory = path.join(result.modRequest.platformProjectRoot, 'app/src/main/res/xml');
