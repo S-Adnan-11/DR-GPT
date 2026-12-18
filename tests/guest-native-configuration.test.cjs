@@ -30,3 +30,17 @@ test('native manifest disables backup and transfer without granting network or s
   const permissions = result.modResults.manifest['uses-permission'];
   for (const name of ['INTERNET', 'CAMERA', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS']) assert.ok(permissions.some((permission) => permission.$['android:name'] === `android.permission.${name}` && permission.$['tools:node'] === 'remove'));
 });
+test('Windows native object paths and protected signing remain repeatable across prebuilds', async () => {
+  for (const profile of ['guest', 'guest-dev']) {
+    const config = configure(profile);
+    const first = await invoke(config, 'appBuildGradle', { language: 'groovy', contents: 'android { defaultConfig { } }\n' });
+    const second = await invoke(config, 'appBuildGradle', first.modResults);
+    assert.equal(first.modResults.contents, second.modResults.contents);
+    assert.equal(second.modResults.contents.match(/CMAKE_OBJECT_PATH_MAX=240/g).length, 1);
+    assert.ok(second.modResults.contents.includes('System.getProperty("os.name").toLowerCase().contains("windows")'));
+    assert.ok(second.modResults.contents.includes('if (!guestStore || !guestPassword)'));
+    assert.ok(second.modResults.contents.includes('keyAlias "drgpt-test"'));
+    assert.ok(second.modResults.contents.includes('release { signingConfig signingConfigs.guest }'));
+    if (profile === 'guest-dev') assert.ok(second.modResults.contents.includes('debug { signingConfig signingConfigs.guest }'));
+  }
+});

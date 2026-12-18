@@ -4,6 +4,8 @@ The guest runtime uses Expo 58.1.3, React Native 0.88.2 and React 19.3.0 with th
 
 The matching Android build uses compile SDK 37, target SDK 36, build-tools 37 and NDK 27.1 with Java 17. Native development initializes the supported `react-native/setup-env` entry before installing its transport restrictions. Normal web export resolves the browser helper instead. SDK 58's autolinking setup keeps development modules out of the offline release profile.
 
+Windows builds set CMake's object-path limit to 240 so generated source paths are shortened with CMake's hashing scheme. The standalone script reads locked package metadata with the pinned Node runtime, avoiding PowerShell's empty JSON property-name limitation.
+
 `createNativeWorkspaceAdapter({ validate, dataMode: 'synthetic' })` provides `read`, `write`, `close` and `importSnapshotIfEmpty`. Pass the domain workspace validator. Data mode defaults to disabled, and only records explicitly marked fictional can be written. The browser implementation does not provide native encryption; use the separate fictional browser adapter for visual review.
 
 The Android adapter keeps a random 256-bit database key in SecureStore and checks `PRAGMA cipher_version` before applying it. Missing encryption, a missing key for an existing database, unreadable content and newer schema versions prevent writes. It never replaces an existing unreadable database or deletes legacy saved IDs. Application backups and device transfers are excluded in the Android configuration.
