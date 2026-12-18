@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, CardLink, Heading, Paragraph, Pill, Subheading, TextLink } from './components';
-import s from './styles';
+import { useStyles } from './styles';
 const { VISIT_QUESTIONS, answerVisitQuestion } = require('./visitQuestions');
 
 export function VisitQuestions({ go }) {
+  const s = useStyles();
   const categories = [...new Set(VISIT_QUESTIONS.map((prompt) => prompt.category))];
   return <>
     <Heading eyebrow="Learn · Offline">Visit questions</Heading>
@@ -17,6 +18,7 @@ export function VisitQuestions({ go }) {
 }
 
 export function VisitQuestion({ route, catalog, go, saved, busy, update, setGuideQuery, setGuideCategory, setShowLegacy }) {
+  const s = useStyles();
   const [state, setState] = useState(null);
   useEffect(() => {
     let current = true;
