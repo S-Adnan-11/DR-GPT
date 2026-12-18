@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StatusBar, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { startupError, assertGuestMode, developmentBuild } from './runtime';
@@ -9,14 +9,17 @@ import { Notice } from './components';
 import { ThemeProvider, DraftProvider, useDesign } from './care/design';
 import { Today, Conversation, KeepQuestion, MyCare, NewThread, Thread, PlanVisit, Visit, DocumentReview } from './care/CareScreens';
 import { VisitQuestions, VisitQuestion } from './VisitQuestionScreens';
+import { Medications, MedicationForm, Medication, Reminders, ReminderForm, Reminder, EditVisit } from './care/MedicationReminderScreens';
+import { createReminderPlatform } from '../platform/reminders';
 import { createWorkspaceAdapter } from './care/workspaceAdapter';
 const { createGuestStore } = require('./store');
 const { createWorkspace } = require('./care/workspace');
+const { createReminderCoordinator } = require('./care/reminders');
 const { createConversation } = require('./care/conversation');
 const { createRouter, HOME } = require('./router');
 const catalog = require('../catalog/guestCatalog');
 const router = createRouter(catalog);
-const screens = { home: Today, ask: Conversation, myCare: MyCare, thread: Thread, visit: Visit, planVisit: PlanVisit, newThread: NewThread, keepQuestion: KeepQuestion, documentReview: DocumentReview, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
+const screens = { medications: Medications, medicationForm: MedicationForm, medication: Medication, reminders: Reminders, reminderForm: ReminderForm, visitReminder: ReminderForm, followUpReminder: ReminderForm, medicationReminder: ReminderForm, reminder: Reminder, editVisit: EditVisit, home: Today, ask: Conversation, myCare: MyCare, thread: Thread, visit: Visit, planVisit: PlanVisit, newThread: NewThread, keepQuestion: KeepQuestion, documentReview: DocumentReview, learn: Learn, guide: Guide, firstAid: FirstAid, firstAidDetail: FirstAidDetail, care: Care, facility: Facility, prepare: Prepare, saved: Saved, topic: Topic, visitQuestions: VisitQuestions, visitQuestion: VisitQuestion };
 const tabs = [['home', 'Today', '\u2302'], ['ask', 'Ask', '\u2727'], ['care', 'Find care', '\u2316'], ['learn', 'Learn', '\u2261'], ['myCare', 'My care', '\u2661']];
 
 function GuestRoot() {
@@ -28,6 +31,8 @@ function GuestRoot() {
   const [askDraft, setAskDraft] = useState(''), [proposal, setProposal] = useState(null);
   const store = useMemo(() => createGuestStore({ storage: AsyncStorage, catalog, assertEnabled: assertGuestMode }), []);
   const workspace = useMemo(() => createWorkspace({ adapter: createWorkspaceAdapter(AsyncStorage), catalog }), []);
+  const reminderPlatform = useMemo(() => createReminderPlatform(), []);
+  const reminderCoordinator = useMemo(() => createReminderCoordinator({ storage: workspace.reminderStorage, platform: reminderPlatform }), [workspace, reminderPlatform]);
   const conversation = useMemo(() => createConversation({ catalog }), []);
   const [care, setCare] = useState(() => workspace.snapshot()), [chat, setChat] = useState(() => conversation.state());
   const { fontScale, width } = useWindowDimensions();
@@ -40,9 +45,14 @@ function GuestRoot() {
     store.load().then((value) => { if (mounted) setSaved(value); });
     const unsubscribeCare = workspace.subscribe((value) => { if (mounted) setCare(value); });
     const unsubscribeChat = conversation.subscribe((value) => { if (mounted) setChat(value); });
-    workspace.load();
-    return () => { mounted = false; unsubscribeCare(); unsubscribeChat(); conversation.cancel(); workspace.close?.().catch(() => {}); };
-  }, [store, workspace, conversation]);
+    workspace.load().then(() => reminderCoordinator.reconcile()).catch(() => { if (mounted) setFeedback('Device reminders could not be checked. Your saved plans are still available.'); });
+    const resume = AppState.addEventListener('change', (state) => { if (state === 'active') syncReminders(); });
+    return () => { mounted = false; unsubscribeCare(); unsubscribeChat(); resume.remove(); conversation.cancel(); workspace.close?.().catch(() => {}); };
+  }, [store, workspace, conversation, reminderCoordinator]);
+  async function syncReminders(requestPermission = false) {
+    try { if (requestPermission) await reminderPlatform.requestPermission(); return await reminderCoordinator.reconcile(); }
+    catch { setFeedback('The plan is saved, but device reminders could not be confirmed. Reopen Reminders to check.'); return []; }
+  }
   function invalidatePending() { if (conversation.state().status === 'pending') conversation.cancel(); }
   function back() { Keyboard.dismiss(); invalidatePending(); setFeedback(''); setHistory((value) => router.back(value)); }
   useEffect(() => {
@@ -92,7 +102,7 @@ function GuestRoot() {
       {care.status === 'session' ? <Notice info>Fictional care plans last only while this app stays open. Your existing saved guides are kept separately.</Notice> : null}
       {care.error ? <Notice>{care.error}</Notice> : null}
       {feedback ? <Text accessibilityLiveRegion="polite" style={s.feedback}>{feedback}</Text> : null}
-      <Screen key={route.name + ':' + (route.id || '')} {...{ catalog, go, route, saved, busy, update, filters, setFilters, guideQuery, setGuideQuery, guideCategory, setGuideCategory, showLegacy, setShowLegacy, workspace, care, chat, conversation, askDraft, setAskDraft, sendQuestion, askAbout, keepQuestion, proposal, revealAnswer }} clearProposal={() => setProposal(null)} />
+      <Screen key={route.name + ':' + (route.id || '')} {...{ catalog, go, route, saved, busy, update, filters, setFilters, guideQuery, setGuideQuery, guideCategory, setGuideCategory, showLegacy, setShowLegacy, workspace, care, chat, conversation, askDraft, setAskDraft, sendQuestion, askAbout, keepQuestion, proposal, revealAnswer, reminderPlatform, syncReminders }} clearProposal={() => setProposal(null)} />
     </ScrollView>
     <View accessibilityRole="tablist" style={s.nav}>{tabs.map(([name, label, symbol]) => <TouchableOpacity key={name} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: activeName === name }} aria-selected={activeName === name} onPress={() => go(name)} style={[s.tab, { width: fontScale > 1.4 || width < 360 ? '33.333%' : '20%' }]}><View style={[s.tabInner, activeName === name && s.activeTab]}><Text accessible={false} allowFontScaling={false} style={[s.tabIcon, activeName === name && s.activeText]}>{symbol}</Text><Text style={[s.tabText, activeName === name && s.activeText]}>{label}</Text></View></TouchableOpacity>)}</View>
   </KeyboardAvoidingView>;
