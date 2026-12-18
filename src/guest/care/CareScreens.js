@@ -4,13 +4,14 @@ import { Button, CardLink, Heading, Notice, Paragraph, Picture, Pill, Subheading
 import { useStyles } from '../styles';
 import { useDesign, useDraft, useDraftControls } from './design';
 import { illustrations } from '../illustrations';
+import { LocalTimeFields } from './LocalTimeFields';
 const { reviewText } = require('./documents');
 const { selectedVisitBrief, briefText } = require('./brief');
 
 const count = (value, word) => `${value} ${word}${value === 1 ? '' : 's'}`;
-const whenLabel = (visit) => visit.when ? `${new Date(visit.when).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: visit.timeZone || 'Africa/Lagos' })} (${visit.timeZone || 'Africa/Lagos'})` : 'Date to be arranged';
+const whenLabel = (visit) => timeReviewLabel(visit.when, visit.timeZone || 'Africa/Lagos');
 
-const { parseLocalDateTime: visitInstant } = require('./timeInputs');
+const { selectedLocalTime: visitInstant, timeReviewLabel } = require('./timeInputs');
 
 function Field({ label, value, onChangeText, multiline = false, maxLength = 200, placeholder }) {
   const s = useStyles(), { colors } = useDesign();
@@ -124,10 +125,27 @@ function Question({ question, workspace }) {
 
 export function PlanVisit({ care, workspace, route, catalog, go }) {
   const s = useStyles(), operation = useOperation(), facility = catalog.facilities.find((f) => f.id === route.id);
-  const [threadId, setThreadId] = useDraft('plan-thread-' + (route.id || 'new'), care.threads.find((t) => t.id === route.id)?.id || ''), [title, setTitle] = useDraft('plan-title-' + (route.id || 'new'), 'My planned visit'), [date, setDate] = useDraft('plan-date-' + (route.id || 'new'), ''), [zone, setZone] = useDraft('plan-zone-' + (route.id || 'new'), 'Africa/Lagos'), [offset, setOffset] = useDraft('plan-offset-' + (route.id || 'new'), '+01:00');
-  return <><Heading>A visit, on your terms.</Heading><Paragraph muted>This is a personal plan, not a booking. Arrange care directly with the facility.</Paragraph>{facility ? <View style={s.context}><Paragraph>{facility.name}</Paragraph><Paragraph small>{facility.branchLabel} · {facility.address}</Paragraph><Pill>Fictional branch</Pill></View> : null}<Field label="Visit name" value={title} onChangeText={setTitle} maxLength={100} /><Subheading>Care thread</Subheading><Choice title="Create a thread for this visit" selected={!threadId} onPress={() => setThreadId('')} />{care.threads.map((t) => <Choice key={t.id} title={t.title} selected={threadId === t.id} onPress={() => setThreadId(t.id)} />)}<Field label="Date and time (optional)" value={date} onChangeText={setDate} placeholder="2027-01-15T10:30" maxLength={16} /><Paragraph muted small>Use YYYY-MM-DDTHH:mm. Leave blank until the visit is arranged.</Paragraph><Field label="Visit timezone" value={zone} onChangeText={setZone} maxLength={80} /><Field label="UTC offset for that date" value={offset} onChangeText={setOffset} maxLength={6} placeholder="+01:00" /><Paragraph muted small>Keep the zone and offset with the visit time. Confirm the offset for the selected date.</Paragraph><ErrorText>{operation.error}</ErrorText><Button title="Confirm visit plan" disabled={operation.working || !title.trim()} onPress={() => operation.run(async () => { const when = visitInstant(date, zone, offset); const next = await workspace.confirmVisit({ ...(threadId ? { threadId } : { newThreadTitle: title }), title, ...(when ? { when } : {}), timeZone: zone, ...(facility ? { facilityId: facility.id } : {}) }); const visit = next.visits[next.visits.length - 1]; setTitle('My planned visit'); setDate(''); go('visit', visit.id); })} /></>;
+  const [threadId, setThreadId] = useDraft('plan-thread-' + (route.id || 'new'), care.threads.find((t) => t.id === route.id)?.id || ''), [title, setTitle] = useDraft('plan-title-' + (route.id || 'new'), 'My planned visit'), [date, setDate] = useDraft('plan-date-' + (route.id || 'new'), ''), [zone, setZone] = useDraft('plan-zone-' + (route.id || 'new'), 'Africa/Lagos'), [offset, setOffset] = useDraft('plan-offset-' + (route.id || 'new'), '');
+  const [review, setReview] = useState(null), [confirmed, setConfirmed] = useState(false);
+  function edit(setter) { return (value) => { setter(value); setReview(null); setConfirmed(false); }; }
+  return <>
+    <Heading>A visit, on your terms.</Heading><Paragraph muted>This is a personal plan, not a booking. Arrange care directly with the facility.</Paragraph>
+    {facility ? <View style={s.context}><Paragraph>{facility.name}</Paragraph><Paragraph small>{facility.branchLabel} · {facility.address}</Paragraph><Pill>Fictional branch</Pill></View> : null}
+    <Field label="Visit name" value={title} onChangeText={edit(setTitle)} maxLength={100} />
+    <Subheading>Care thread</Subheading><Choice title="Create a thread for this visit" selected={!threadId} onPress={() => edit(setThreadId)('')} />
+    {care.threads.map((t) => <Choice key={t.id} title={t.title} selected={threadId === t.id} onPress={() => edit(setThreadId)(t.id)} />)}
+    <LocalTimeFields {...{ date, setDate: edit(setDate), zone, setZone: edit(setZone), offset, setOffset: edit(setOffset) }} />
+    <Button secondary title="Review visit plan" disabled={operation.working || !title.trim()} onPress={() => operation.run(async () => { const when = visitInstant(date, zone, offset); setReview({ title: title.trim(), when, timeZone: zone, threadId }); setConfirmed(false); })} />
+    <ErrorText>{operation.error}</ErrorText>
+    {review ? <View style={s.confirmation}>
+      <Subheading>Check your visit plan</Subheading><Paragraph>{review.title}</Paragraph><Paragraph>{whenLabel(review)}</Paragraph>
+      <Paragraph small>{review.threadId ? `Care thread: ${care.threads.find((thread) => thread.id === review.threadId)?.title || 'Unavailable thread'}` : 'A new care thread will be created for this visit.'}</Paragraph>
+      <Paragraph muted small>Saving this plan does not book care or schedule a device reminder.</Paragraph>
+      <TouchableOpacity accessibilityRole="checkbox" accessibilityLabel="I confirm this visit plan" accessibilityState={{ checked: confirmed }} aria-checked={confirmed} onPress={() => setConfirmed(!confirmed)} style={s.checkRow}><Text accessible={false} aria-hidden={true} style={[s.checkbox, confirmed && s.checked]}>{confirmed ? '\u2713' : ''}</Text><View style={s.grow}><Paragraph>I confirm this visit plan</Paragraph></View></TouchableOpacity>
+      <Button title="Confirm visit plan" disabled={operation.working || !confirmed} onPress={() => operation.run(async () => { const next = await workspace.confirmVisit({ ...(review.threadId ? { threadId: review.threadId } : { newThreadTitle: review.title }), title: review.title, ...(review.when ? { when: review.when } : {}), timeZone: review.timeZone, ...(facility ? { facilityId: facility.id } : {}) }); const visit = next.visits[next.visits.length - 1]; setTitle('My planned visit'); setDate(''); go('visit', visit.id); })} />
+    </View> : null}
+  </>;
 }
-
 export function Visit({ care, workspace, route, catalog, go, syncReminders }) {
   const s = useStyles(), visit = care.visits.find((v) => v.id === route.id), [note, setNote] = useDraft('visit-note-' + route.id, ''), [brief, setBrief] = useState(false), [confirmCancel, setConfirmCancel] = useState(false), [questionIds, setQuestionIds] = useState([]), [noteIds, setNoteIds] = useState([]), operation = useOperation();
   if (!visit) return <><Heading>Visit unavailable</Heading><Button title="Open My care" onPress={() => go('myCare')} /></>;
