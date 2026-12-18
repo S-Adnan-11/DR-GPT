@@ -65,6 +65,25 @@ test('cancellation during file open cleans the late handle without inspecting or
   review.cancel(); await work; finish({}); await new Promise((resolve) => setImmediate(resolve));
   assert.equal(review.state().status, 'cancelled'); assert.deepEqual(p.events, ['open', 'remove']);
 });
+test('cancellation or replacement during rendering closes the late page without dispatching OCR', async () => {
+  for (const action of ['cancel', 'replace']) {
+    let finishRender, started;
+    const rendering = new Promise((resolve) => { started = resolve; });
+    const p = platform({ async render(_, page) {
+      p.events.push(`render${page}`);
+      return new Promise((resolve) => { finishRender = resolve; started(); });
+    } });
+    const review = createDocumentReview({ platform: p }), work = review.importFile(file);
+    await rendering;
+    if (action === 'cancel') review.cancel();
+    else review.setText('New fictional text chosen instead.');
+    await work;
+    finishRender({ width: 100, height: 100 }); await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(p.events, ['open', 'render0', 'close', 'remove']);
+    assert.equal(review.state().status, action === 'cancel' ? 'cancelled' : 'review');
+    assert.equal(review.state().text, action === 'cancel' ? '' : 'New fictional text chosen instead.');
+  }
+});
 test('prototype-named and null adapter errors produce fixed recovery text', async () => {
   for (const error of [Object.assign(Error('private detail'), { code: '__proto__' }), Object.assign(Error('private detail'), { code: 'toString' }), null]) {
     const review = createDocumentReview({ platform: platform({ async inspect() { throw error; } }) });
