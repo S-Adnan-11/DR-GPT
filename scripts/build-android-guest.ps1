@@ -56,7 +56,8 @@ try {
     $libraryAssetPaths = ConvertFrom-Json -InputObject $libraryAssets
     $assetInputs += $libraryAssetPaths
     # Historical screens are conversion inputs; the app imports only generated records.
-    $files = @($files | Where-Object { $_ -in $rootInputs -or $_ -in $assetInputs -or $_ -match '^src/(guest|catalog|platform)/' -or $_ -match '^src/screens/MedicalLibrary(/|Screen\.js$)' -or $_ -match '^tests/(guest.*|catalog)\.test\.cjs$' -or $_ -eq 'plugins/withOfflineGuest.js' -or $_ -eq 'scripts/build-android-guest.ps1' })
+    # Server modules are Node test inputs; the app entry never imports them.
+    $files = @($files | Where-Object { $_ -in $rootInputs -or $_ -in $assetInputs -or $_ -match '^src/(guest|catalog|platform|assistant)/' -or $_ -match '^src/screens/MedicalLibrary(/|Screen\.js$)' -or $_ -match '^tests/(guest.*|catalog)\.test\.cjs$' -or $_ -eq 'plugins/withOfflineGuest.js' -or $_ -eq 'scripts/build-android-guest.ps1' })
     foreach ($relative in $files) {
         if ($relative -in @('google-services.json', 'GoogleService-Info.plist')) { continue }
         $destination = Join-Path $buildPath $relative
