@@ -10,9 +10,10 @@ function parseLocalDateTime(value, timeZone, offset, required = false) {
 function timeInputs(when, timeZone = 'Africa/Lagos') {
   if (!when) return { date: '', timeZone, offset: '+01:00' };
   const date = new Date(when);
-  const fields = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date).map((part) => [part.type, part.value]));
+  const fields = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date).map((part) => [part.type, part.value]));
   const local = `${fields.year}-${fields.month}-${fields.day}T${fields.hour}:${fields.minute}`;
-  const difference = Math.round((Date.parse(local + 'Z') - date.getTime()) / 60000), absolute = Math.abs(difference);
+  // Compare whole seconds on both sides; the editable fields intentionally retain minute precision.
+  const difference = Math.round((Date.parse(local + ':' + fields.second + 'Z') - (date.getTime() - date.getUTCMilliseconds())) / 60000), absolute = Math.abs(difference);
   return { date: local, timeZone, offset: `${difference < 0 ? '-' : '+'}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}` };
 }
 const EMPTY_TIME_INPUT = Object.freeze({ day: '', month: '', year: '', hour: '', minute: '' });

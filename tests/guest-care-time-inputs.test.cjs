@@ -12,6 +12,16 @@ test('date, zone and offset mismatches never silently normalize a visit or remin
   for (const [date, zone, offset] of [['2027-02-31T10:30', 'Africa/Lagos', '+01:00'], ['2026-03-08T02:30', 'America/New_York', '-05:00'], ['2027-01-15T10:30', 'Africa/Lagos', '+02:00'], ['2027-01-15T10:30', 'Unknown/Zone', '+01:00'], ['', 'Africa/Lagos', '+01:00']]) assert.throws(() => parseLocalDateTime(date, zone, offset, true));
   assert.equal(parseLocalDateTime('', 'Africa/Lagos', '+01:00'), null);
 });
+test('recorded UTC offsets retain equal precision for instants with seconds and milliseconds', () => {
+  for (const [when, timeZone, offset, date] of [
+    ['2026-12-18T12:34:56.789Z', 'UTC', '+00:00', '2026-12-18T12:34'],
+    ['2026-12-18T12:34:56.789Z', 'Africa/Lagos', '+01:00', '2026-12-18T13:34'],
+    ['2026-12-18T12:34:56.789Z', 'Asia/Kathmandu', '+05:45', '2026-12-18T18:19'],
+    ['2026-11-01T05:30:56.789Z', 'America/New_York', '-04:00', '2026-11-01T01:30'],
+    ['2026-11-01T06:30:56.789Z', 'America/New_York', '-05:00', '2026-11-01T01:30'],
+    ['2026-12-18T12:34:59.999Z', 'UTC', '+00:00', '2026-12-18T12:34'],
+  ]) assert.deepEqual(timeInputs(when, timeZone), { date, timeZone, offset });
+});
 test('friendly calendar fields resolve exact local times without asking for a technical offset', () => {
   const fields = { day: '15', month: '1', year: '2027', hour: '10', minute: '30' };
   assert.equal(localTimeValue(fields), '2027-01-15T10:30');
