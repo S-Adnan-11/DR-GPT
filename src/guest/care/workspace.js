@@ -152,6 +152,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     return mutate((state) => {
       if (!patch || Object.keys(patch).some((key) => !['title', 'when', 'timeZone', 'facilityId', 'status'].includes(key))) throw failure('invalid', 'Check the visit changes.');
       const visit = find(state, 'visits', recordId);
+      const previousWhen = visit.when, previousZone = visit.timeZone;
       if ('title' in patch) visit.title = text(patch.title, 'visit title', 160);
       if ('when' in patch) visit.when = instant(patch.when);
       if ('timeZone' in patch) visit.timeZone = zone(patch.timeZone);
@@ -161,7 +162,13 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
       }
       if ('status' in patch) visit.status = patch.status;
       uniqueVisit(state, visit, visit.id);
-      if (visit.status === 'cancelled') for (const reminder of state.reminders.filter((record) => record.visitId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; }
+      const timingChanged = previousWhen !== visit.when || previousZone !== visit.timeZone;
+      for (const reminder of state.reminders.filter((record) => record.visitId === recordId)) {
+        if (['cancelled', 'expired'].includes(reminder.status)) continue;
+        if (visit.status === 'cancelled' || reminder.kind === 'visit' && (timingChanged || visit.status === 'completed')) {
+          reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1;
+        }
+      }
     });
   }
   function addQuestion(input) {
@@ -225,12 +232,29 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     if (input.confirmed !== true) throw failure('confirmation-required', 'Confirm the medicine fields before saving.');
     state.medications.push({ ...created('medication'), ...links(state, input), name: text(input.name, 'medicine name', 160), instructions: text(input.instructions, 'your recorded instructions', 2000, true), confirmed: true, clinicallyVerified: false });
   });
+  const uniqueReminder = (state, reminder, excludedId) => {
+    if (['cancelled', 'expired', 'cancel-pending'].includes(reminder.status)) return;
+    if (state.reminders.some((existing) => existing.id !== excludedId && !['cancelled', 'expired'].includes(existing.status) && existing.title === reminder.title && existing.kind === reminder.kind && existing.when === reminder.when && existing.threadId === reminder.threadId && existing.visitId === reminder.visitId && existing.medicationId === reminder.medicationId)) throw failure('duplicate', 'This reminder is already in your plan.');
+  };
+  const updateMedication = (recordId, input) => mutate((state) => {
+    if (!input || input.confirmed !== true || Object.keys(input).some((key) => !['name', 'instructions', 'confirmed'].includes(key))) throw failure('confirmation-required', 'Review and confirm the medicine fields.');
+    const medication = find(state, 'medications', recordId);
+    if ('name' in input) medication.name = text(input.name, 'medicine name', 160);
+    if ('instructions' in input) {
+      if (typeof input.instructions !== 'string') throw failure('invalid', 'Check your recorded instructions.');
+      medication.instructions = text(input.instructions, 'your recorded instructions', 2000, true);
+    }
+  });
   const saveReminder = (input) => mutate((state) => {
     if (input.confirmed !== true) throw failure('confirmation-required', 'Confirm the reminder before saving.');
     const ownership = links(state, input), when = instant(input.when);
     if (!when) throw failure('invalid', 'Choose a reminder time.');
+    const visit = ownership.visitId ? find(state, 'visits', ownership.visitId) : null;
+    if (visit?.status === 'cancelled' || input.kind === 'visit' && visit?.status !== 'planned') throw failure('invalid', 'Choose an active visit plan before adding this reminder.');
+    if (input.kind === 'medication' && !input.medicationId) throw failure('invalid', 'Choose a saved medicine record.');
     if (input.medicationId) find(state, 'medications', input.medicationId);
-    state.reminders.push({ ...created('reminder'), ...ownership, revision: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(when) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true });
+    const reminder = { ...created('reminder'), ...ownership, revision: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(when) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true };
+    uniqueReminder(state, reminder); state.reminders.push(reminder);
   });
   function updateReminder(recordId, input) {
     return mutate((state) => {
@@ -241,6 +265,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
       if ('timeZone' in input) reminder.timeZone = zone(input.timeZone);
       reminder.revision = (reminder.revision || 0) + 1;
       reminder.status = input.cancelled ? 'cancel-pending' : Date.parse(reminder.when) <= Date.parse(now()) ? 'expired' : 'saved';
+      uniqueReminder(state, reminder, reminder.id);
     });
   }
   const reminderStorage = {
@@ -282,7 +307,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     const pending = state.reminders.filter((record) => !['cancelled', 'expired'].includes(record.status)).map((record) => ({ ...record, title: 'Removed reminder', threadId: null, visitId: null, medicationId: null, revision: (record.revision || 0) + 1, status: 'cancel-pending' }));
     for (const kind of COLLECTIONS) state[kind] = kind === 'reminders' ? pending : [];
   });
-  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
+  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, updateMedication, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
 }
 
 module.exports = { createWorkspace, validateWorkspace, emptyWorkspace: empty, workspaceVersion: VERSION, MAX_WORKSPACE_BYTES };
