@@ -1,4 +1,10 @@
 const VERSION = 1;
+const MAX_WORKSPACE_BYTES = 1024 * 1024;
+const utf8Length = (value) => {
+  let bytes = 0;
+  for (const character of value) { const point = character.codePointAt(0); bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4; }
+  return bytes;
+};
 const { QUESTIONS } = require('../store');
 const { VISIT_QUESTIONS } = require('../visitQuestions');
 const COLLECTIONS = ['threads', 'visits', 'questions', 'notes', 'documents', 'medications', 'reminders'];
@@ -75,7 +81,8 @@ function validateWorkspace(value) {
     if (!record.when || record.confirmed !== true || record.notificationContent !== 'generic' || record.revision !== undefined && (!Number.isSafeInteger(record.revision) || record.revision < 0) || record.platformId !== null && (typeof record.platformId !== 'string' || record.platformId !== `drgpt:${record.id}`)) throw failure('unreadable', 'A reminder needs review.');
     if (record.medicationId && !has('medications', record.medicationId) && !['cancelled', 'cancel-pending'].includes(record.status)) throw failure('unreadable', 'A medicine reminder link is invalid.');
   }
-  if (JSON.stringify(value).length > 2 * 1024 * 1024) throw failure('limit', 'The fictional workspace has reached its storage limit.');
+  const serialized = JSON.stringify(value);
+  if (serialized.length > MAX_WORKSPACE_BYTES || utf8Length(serialized) > MAX_WORKSPACE_BYTES) throw failure('limit', 'The fictional workspace has reached its storage limit.');
   return clone(value);
 }
 
@@ -275,7 +282,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     const pending = state.reminders.filter((record) => !['cancelled', 'expired'].includes(record.status)).map((record) => ({ ...record, title: 'Removed reminder', threadId: null, visitId: null, medicationId: null, revision: (record.revision || 0) + 1, status: 'cancel-pending' }));
     for (const kind of COLLECTIONS) state[kind] = kind === 'reminders' ? pending : [];
   });
-  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
+  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
 }
 
-module.exports = { createWorkspace, validateWorkspace, emptyWorkspace: empty, workspaceVersion: VERSION };
+module.exports = { createWorkspace, validateWorkspace, emptyWorkspace: empty, workspaceVersion: VERSION, MAX_WORKSPACE_BYTES };
