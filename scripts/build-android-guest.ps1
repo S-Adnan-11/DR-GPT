@@ -20,8 +20,8 @@ while ($ancestor) {
     $ancestor = Split-Path -Parent $ancestor
 }
 if (-not $JdkRoot -or -not (Test-Path -LiteralPath (Join-Path $JdkRoot 'bin\java.exe'))) { throw 'Java 17 is required. Supply -JdkRoot or JAVA_HOME.' }
-$packageLock = Get-Content -LiteralPath (Join-Path $sourceRoot 'package-lock.json') -Raw | ConvertFrom-Json
-$expoVersion = $packageLock.packages.'node_modules/expo'.version
+$expoVersion = & node -p "require(process.argv[1]).packages['node_modules/expo'].version" (Join-Path $sourceRoot 'package-lock.json')
+if ($LASTEXITCODE -ne 0 -or $expoVersion -notmatch '^\d+\.\d+\.\d+') { throw 'Cannot read the locked Expo version with the pinned Node runtime.' }
 $androidToolsVersion = if ([int]($expoVersion.Split('.')[0]) -ge 58) { '37.0.0' } else { '35.0.0' }
 if (-not $SdkRoot -or -not (Test-Path -LiteralPath (Join-Path $SdkRoot ('build-tools\' + $androidToolsVersion)))) { throw "Android SDK/build-tools $androidToolsVersion are required. Supply -SdkRoot or ANDROID_HOME." }
 if (-not $env:DRGPT_TEST_KEYSTORE -or -not $env:DRGPT_TEST_STORE_PASSWORD) { throw 'Provide DRGPT_TEST_KEYSTORE and DRGPT_TEST_STORE_PASSWORD through the protected build environment.' }

@@ -65,6 +65,7 @@ function createDocumentReview({ platform, id = () => `excerpt-${Date.now().toStr
           if (signal.aborted || token !== generation) return;
           const rendered = await platform.render(handle, page, { signal, maximumPixels: LIMITS.pixels, isolated: file.type === 'application/pdf' });
           try {
+            if (signal.aborted || token !== generation) return;
             if (!Number.isSafeInteger(rendered.width) || !Number.isSafeInteger(rendered.height) || rendered.width < 1 || rendered.height < 1 || rendered.width * rendered.height > LIMITS.pixels) throw fail('limit', 'This page is too large to process safely.');
             const text = await platform.recognize(rendered, { signal, bundledModel: true });
             if (typeof text !== 'string') throw fail('unreadable', 'No readable text was returned.');
