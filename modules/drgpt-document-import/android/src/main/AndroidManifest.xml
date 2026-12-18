@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application>
+    <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
+    <service android:name="com.drgpt.documents.IsolatedPdfService" android:exported="false" android:isolatedProcess="true" android:process=":document_pdf" android:stopWithTask="true" />
+    <service android:name="com.drgpt.documents.DocumentCopyService" android:exported="false" android:process=":document_copy" android:stopWithTask="true" />
+  </application>
+</manifest>
