@@ -51,7 +51,7 @@ function createReminderCoordinator({ storage, platform, now = () => new Date().t
             continue;
           }
           if (!Number.isFinite(Date.parse(reminder.when)) || Date.parse(reminder.when) <= Date.parse(now())) {
-            try { if (existing) await platform.cancel(identifier); }
+            try { if (existing || reminder.platformId) await platform.cancel(identifier); }
             catch { if (await update(reminder, { status: 'cancel-pending', platformId: identifier })) report.push({ id: reminder.id, status: 'cancel-pending' }); continue; }
             if (await update(reminder, { status: 'expired', platformId: null })) report.push({ id: reminder.id, status: 'expired' }); continue;
           }
@@ -60,23 +60,30 @@ function createReminderCoordinator({ storage, platform, now = () => new Date().t
               try { await platform.cancel(identifier); }
               catch { if (await update(reminder, { status: 'cancel-pending', platformId: identifier })) report.push({ id: reminder.id, status: 'cancel-pending' }); continue; }
             }
-            if (await update(reminder, { status: 'unavailable', platformId: null })) report.push({ id: reminder.id, status: 'unavailable' }); continue;
+            if (await update(reminder, { status: 'unavailable', platformId: existing ? null : reminder.platformId || null })) report.push({ id: reminder.id, status: 'unavailable' }); continue;
           }
+          let acknowledgement = reminder;
           try {
             if (!existing || existing.when !== reminder.when) {
               if (existing) await platform.cancel(identifier);
+              // Persist the possible OS identity before dispatch. If cancellation
+              // wins while scheduling is pending, even a failed cleanup or missing
+              // OS listing must retain enough information to retry cancellation.
+              if (!await update(reminder, { status: 'saved', platformId: identifier })) { report.push({ id: reminder.id, status: 'changed' }); continue; }
+              acknowledgement = { ...reminder, status: 'saved', platformId: identifier, revision: (reminder.revision || 0) + 1 };
+              if (!await current(acknowledgement)) { report.push({ id: reminder.id, status: 'changed' }); continue; }
               const returned = await platform.schedule({ identifier, when: reminder.when, content: genericContent, exact: false });
               if (returned !== identifier) throw new Error('Unconfirmed notification identity.');
             }
             // Stable identifiers let the next pass recover if acknowledgement storage fails.
-            if (await update(reminder, { status: 'scheduled', platformId: identifier })) report.push({ id: reminder.id, status: 'scheduled' });
+            if (await update(acknowledgement, { status: 'scheduled', platformId: identifier })) report.push({ id: reminder.id, status: 'scheduled' });
             else {
               // Cancellation/edit won the race. Remove the old OS request without changing the new record.
               try { await platform.cancel(identifier); } catch { /* The next namespace reconciliation retries cleanup. */ }
               report.push({ id: reminder.id, status: 'changed' });
             }
           } catch {
-            if (await update(reminder, { status: 'unavailable', platformId: identifier })) report.push({ id: reminder.id, status: 'unavailable' });
+            if (await update(acknowledgement, { status: 'unavailable', platformId: identifier })) report.push({ id: reminder.id, status: 'unavailable' });
             else { try { await platform.cancel(identifier); } catch {} report.push({ id: reminder.id, status: 'changed' }); }
           }
         }

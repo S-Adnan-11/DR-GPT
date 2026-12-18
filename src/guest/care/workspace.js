@@ -7,12 +7,13 @@ const utf8Length = (value) => {
 };
 const { QUESTIONS } = require('../store');
 const { VISIT_QUESTIONS } = require('../visitQuestions');
-const COLLECTIONS = ['threads', 'visits', 'questions', 'notes', 'documents', 'medications', 'reminders'];
+const COLLECTIONS = ['threads', 'visits', 'questions', 'notes', 'documents', 'medications', 'reminders', 'medicationReports'];
 const FIELDS = {
   threads: ['title'], visits: ['threadId', 'title', 'when', 'timeZone', 'facilityId', 'status', 'bookingConfirmed'],
   questions: ['threadId', 'visitId', 'text', 'checked', 'origin', 'guideId', 'legacyQuestionId', 'legacyVisitQuestionId'],
   notes: ['threadId', 'visitId', 'text'], documents: ['threadId', 'visitId', 'title', 'text', 'reviewed', 'source', 'originalRetained'],
   medications: ['threadId', 'visitId', 'name', 'instructions', 'confirmed', 'clinicallyVerified'],
+  medicationReports: ['threadId', 'visitId', 'medicationId', 'event', 'occurredAt', 'source', 'confirmed'],
   reminders: ['threadId', 'visitId', 'revision', 'title', 'kind', 'when', 'timeZone', 'medicationId', 'status', 'platformId', 'notificationContent', 'confirmed'],
 };
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -39,6 +40,10 @@ function empty() { return { schemaVersion: VERSION, mode: 'fictional', revision:
 
 function validateWorkspace(value) {
   if (!value || value.schemaVersion !== VERSION || value.mode !== 'fictional' || !Number.isSafeInteger(value.revision) || value.revision < 0) throw failure('unreadable', 'This saved workspace needs recovery. Its contents have not been replaced.');
+  // This optional collection was absent in earlier schema-one workspaces. Copy
+  // before normalizing so reading never rewrites or mutates the retained input.
+  value = clone(value);
+  if (!Object.hasOwn(value, 'medicationReports')) value.medicationReports = [];
   if (Object.keys(value).some((key) => !['schemaVersion', 'mode', 'revision', 'legacy', ...COLLECTIONS].includes(key))) throw failure('unreadable', 'The saved workspace contains unsupported fields.');
   if (value.legacy) {
     if (value.legacy.version !== 1 || !['guides', 'facilities', 'checklist', 'visitQuestions'].every((key) => Array.isArray(value.legacy[key]) && value.legacy[key].length <= 500 && value.legacy[key].every((id) => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id)))) throw failure('unreadable', 'The previous saved items could not be imported.');
@@ -74,6 +79,11 @@ function validateWorkspace(value) {
   for (const record of value.medications) {
     text(record.name, 'medicine name', 160); text(record.instructions, 'your recorded instructions', 2000, true);
     if (record.confirmed !== true || record.clinicallyVerified !== false) throw failure('unreadable', 'A medicine record needs review.');
+  }
+  for (const record of value.medicationReports) {
+    if (!record.medicationId || !has('medications', record.medicationId) || !['taken', 'skipped'].includes(record.event) || !instant(record.occurredAt) || record.source !== 'user' || record.confirmed !== true) throw failure('unreadable', 'A medicine report needs review.');
+    const medication = value.medications.find((item) => item.id === record.medicationId);
+    if ((record.threadId || null) !== (medication.threadId || null) || (record.visitId || null) !== (medication.visitId || null)) throw failure('unreadable', 'A medicine report link is inconsistent.');
   }
   for (const record of value.reminders) {
     text(record.title, 'reminder title', 160); instant(record.when); zone(record.timeZone);
@@ -152,6 +162,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     return mutate((state) => {
       if (!patch || Object.keys(patch).some((key) => !['title', 'when', 'timeZone', 'facilityId', 'status'].includes(key))) throw failure('invalid', 'Check the visit changes.');
       const visit = find(state, 'visits', recordId);
+      const previousWhen = visit.when, previousZone = visit.timeZone;
       if ('title' in patch) visit.title = text(patch.title, 'visit title', 160);
       if ('when' in patch) visit.when = instant(patch.when);
       if ('timeZone' in patch) visit.timeZone = zone(patch.timeZone);
@@ -161,7 +172,13 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
       }
       if ('status' in patch) visit.status = patch.status;
       uniqueVisit(state, visit, visit.id);
-      if (visit.status === 'cancelled') for (const reminder of state.reminders.filter((record) => record.visitId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; }
+      const timingChanged = previousWhen !== visit.when || previousZone !== visit.timeZone;
+      for (const reminder of state.reminders.filter((record) => record.visitId === recordId)) {
+        if (['cancelled', 'expired'].includes(reminder.status)) continue;
+        if (visit.status === 'cancelled' || reminder.kind === 'visit' && (timingChanged || visit.status === 'completed')) {
+          reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1;
+        }
+      }
     });
   }
   function addQuestion(input) {
@@ -225,12 +242,42 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     if (input.confirmed !== true) throw failure('confirmation-required', 'Confirm the medicine fields before saving.');
     state.medications.push({ ...created('medication'), ...links(state, input), name: text(input.name, 'medicine name', 160), instructions: text(input.instructions, 'your recorded instructions', 2000, true), confirmed: true, clinicallyVerified: false });
   });
+  function reportFields(state, input, excludedId) {
+    if (!input || input.confirmed !== true || Object.keys(input).some((key) => !['medicationId', 'event', 'occurredAt', 'confirmed'].includes(key))) throw failure('confirmation-required', 'Review and confirm your medicine report.');
+    const medication = find(state, 'medications', input.medicationId), occurredAt = instant(input.occurredAt);
+    if (!['taken', 'skipped'].includes(input.event) || !occurredAt || Date.parse(occurredAt) > Date.parse(now())) throw failure('invalid', 'Choose what you are reporting and a time that has already occurred.');
+    if (state.medicationReports.some((record) => record.id !== excludedId && record.medicationId === medication.id && record.occurredAt === occurredAt)) throw failure('duplicate', 'A report already exists for this medicine and time. Review that report to make a correction.');
+    return { threadId: medication.threadId || null, visitId: medication.visitId || null, medicationId: medication.id, event: input.event, occurredAt, source: 'user', confirmed: true };
+  }
+  const reportMedication = (input) => mutate((state) => { state.medicationReports.push({ ...created('medication-report'), ...reportFields(state, input) }); });
+  const updateMedicationReport = (recordId, input) => mutate((state) => {
+    const report = find(state, 'medicationReports', recordId);
+    if (input?.medicationId !== report.medicationId) throw failure('invalid', 'A report stays with its original medicine record.');
+    Object.assign(report, reportFields(state, input, recordId));
+  });
+  const uniqueReminder = (state, reminder, excludedId) => {
+    if (['cancelled', 'expired', 'cancel-pending'].includes(reminder.status)) return;
+    if (state.reminders.some((existing) => existing.id !== excludedId && !['cancelled', 'expired'].includes(existing.status) && existing.title === reminder.title && existing.kind === reminder.kind && existing.when === reminder.when && existing.threadId === reminder.threadId && existing.visitId === reminder.visitId && existing.medicationId === reminder.medicationId)) throw failure('duplicate', 'This reminder is already in your plan.');
+  };
+  const updateMedication = (recordId, input) => mutate((state) => {
+    if (!input || input.confirmed !== true || Object.keys(input).some((key) => !['name', 'instructions', 'confirmed'].includes(key))) throw failure('confirmation-required', 'Review and confirm the medicine fields.');
+    const medication = find(state, 'medications', recordId);
+    if ('name' in input) medication.name = text(input.name, 'medicine name', 160);
+    if ('instructions' in input) {
+      if (typeof input.instructions !== 'string') throw failure('invalid', 'Check your recorded instructions.');
+      medication.instructions = text(input.instructions, 'your recorded instructions', 2000, true);
+    }
+  });
   const saveReminder = (input) => mutate((state) => {
     if (input.confirmed !== true) throw failure('confirmation-required', 'Confirm the reminder before saving.');
     const ownership = links(state, input), when = instant(input.when);
     if (!when) throw failure('invalid', 'Choose a reminder time.');
+    const visit = ownership.visitId ? find(state, 'visits', ownership.visitId) : null;
+    if (visit?.status === 'cancelled' || input.kind === 'visit' && visit?.status !== 'planned') throw failure('invalid', 'Choose an active visit plan before adding this reminder.');
+    if (input.kind === 'medication' && !input.medicationId) throw failure('invalid', 'Choose a saved medicine record.');
     if (input.medicationId) find(state, 'medications', input.medicationId);
-    state.reminders.push({ ...created('reminder'), ...ownership, revision: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(when) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true });
+    const reminder = { ...created('reminder'), ...ownership, revision: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(when) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true };
+    uniqueReminder(state, reminder); state.reminders.push(reminder);
   });
   function updateReminder(recordId, input) {
     return mutate((state) => {
@@ -241,6 +288,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
       if ('timeZone' in input) reminder.timeZone = zone(input.timeZone);
       reminder.revision = (reminder.revision || 0) + 1;
       reminder.status = input.cancelled ? 'cancel-pending' : Date.parse(reminder.when) <= Date.parse(now()) ? 'expired' : 'saved';
+      uniqueReminder(state, reminder, reminder.id);
     });
   }
   const reminderStorage = {
@@ -271,18 +319,21 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
       if (kind === 'reminders') { const reminder = find(state, kind, recordId); reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; return; }
       state[kind] = state[kind].filter((record) => record.id !== recordId);
       if (kind === 'threads') for (const collection of COLLECTIONS.filter((name) => name !== 'threads')) for (const record of state[collection]) if (record.threadId === recordId) record.threadId = null;
-      if (kind === 'visits') for (const collection of ['questions', 'notes', 'documents', 'medications', 'reminders']) for (const record of state[collection]) if (record.visitId === recordId) {
+      if (kind === 'visits') for (const collection of ['questions', 'notes', 'documents', 'medications', 'reminders', 'medicationReports']) for (const record of state[collection]) if (record.visitId === recordId) {
         record.visitId = null;
         if (collection === 'reminders') { record.status = 'cancel-pending'; record.revision = (record.revision || 0) + 1; }
       }
-      if (kind === 'medications') for (const reminder of state.reminders.filter((record) => record.medicationId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; }
+      if (kind === 'medications') {
+        state.medicationReports = state.medicationReports.filter((record) => record.medicationId !== recordId);
+        for (const reminder of state.reminders.filter((record) => record.medicationId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; }
+      }
     });
   }
   const clear = () => mutate((state) => {
     const pending = state.reminders.filter((record) => !['cancelled', 'expired'].includes(record.status)).map((record) => ({ ...record, title: 'Removed reminder', threadId: null, visitId: null, medicationId: null, revision: (record.revision || 0) + 1, status: 'cancel-pending' }));
     for (const kind of COLLECTIONS) state[kind] = kind === 'reminders' ? pending : [];
   });
-  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
+  return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, updateMedication, reportMedication, updateMedicationReport, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
 }
 
 module.exports = { createWorkspace, validateWorkspace, emptyWorkspace: empty, workspaceVersion: VERSION, MAX_WORKSPACE_BYTES };
