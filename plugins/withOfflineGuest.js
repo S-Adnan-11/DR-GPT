@@ -72,6 +72,13 @@ function withOfflineGuest(config, profile = {}) {
   return withAppBuildGradle(config, (result) => {
     const start = '// BEGIN DRGPT GUEST SIGNING';
     const end = '// END DRGPT GUEST SIGNING';
+    const pathStart = '// BEGIN DRGPT WINDOWS OBJECT PATHS';
+    const pathEnd = '// END DRGPT WINDOWS OBJECT PATHS';
+    const windowsPaths = `${pathStart}
+if (System.getProperty("os.name").toLowerCase().contains("windows")) {
+    android.defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_OBJECT_PATH_MAX=240"
+}
+${pathEnd}`;
     const block = `${start}
 android {
     signingConfigs {
@@ -93,9 +100,10 @@ android {
     }
 }
 ${end}`;
-    result.modResults.contents = result.modResults.contents.replace(
-      new RegExp(`${start}[\\s\\S]*?${end}\\n?`, 'g'), ''
-    ).trimEnd() + '\n\n' + block + '\n';
+    result.modResults.contents = result.modResults.contents
+      .replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`, 'g'), '')
+      .replace(new RegExp(`${pathStart}[\\s\\S]*?${pathEnd}\\n?`, 'g'), '')
+      .trimEnd() + '\n\n' + block + '\n\n' + windowsPaths + '\n';
     return result;
   });
 }
