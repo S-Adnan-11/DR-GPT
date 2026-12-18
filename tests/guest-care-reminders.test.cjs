@@ -62,3 +62,16 @@ test('past reminders expire and reconciliation never cancels unrelated OS entrie
   s.setPending([{ identifier: 'unrelated-entry' }, { identifier: 'drgpt:deleted-record' }]); await s.coordinator().reconcile();
   assert.equal(s.records()[0].status, 'expired'); assert.deepEqual(s.events, [['cancel', 'drgpt:deleted-record']]);
 });
+test('capability loss preserves unconfirmed OS identifiers through cancellation and past-time recovery', async () => {
+  for (const past of [false, true]) {
+    const s = setup('scheduled'); const identifier = 'drgpt:reminder-1';
+    await s.storage.update('reminder-1', { platformId: identifier, ...(past ? { when: '2026-12-01T08:00:00Z' } : {}) });
+    s.platform.available = false; s.platform.permission = async () => 'unavailable';
+    s.platform.cancel = async () => { throw Error('Native capability unavailable'); };
+    await s.coordinator().reconcile(); assert.equal(s.records()[0].platformId, identifier);
+    assert.equal(s.records()[0].status, past ? 'cancel-pending' : 'unavailable');
+    if (!past) { await s.storage.update('reminder-1', { status: 'cancel-pending' }); await s.coordinator().reconcile(); }
+    assert.equal(s.records()[0].status, 'cancel-pending'); assert.equal(s.records()[0].platformId, identifier);
+    assert.equal(s.events.some(([kind]) => kind === 'schedule'), false);
+  }
+});

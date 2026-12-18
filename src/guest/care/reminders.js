@@ -51,7 +51,7 @@ function createReminderCoordinator({ storage, platform, now = () => new Date().t
             continue;
           }
           if (!Number.isFinite(Date.parse(reminder.when)) || Date.parse(reminder.when) <= Date.parse(now())) {
-            try { if (existing) await platform.cancel(identifier); }
+            try { if (existing || reminder.platformId) await platform.cancel(identifier); }
             catch { if (await update(reminder, { status: 'cancel-pending', platformId: identifier })) report.push({ id: reminder.id, status: 'cancel-pending' }); continue; }
             if (await update(reminder, { status: 'expired', platformId: null })) report.push({ id: reminder.id, status: 'expired' }); continue;
           }
@@ -60,7 +60,7 @@ function createReminderCoordinator({ storage, platform, now = () => new Date().t
               try { await platform.cancel(identifier); }
               catch { if (await update(reminder, { status: 'cancel-pending', platformId: identifier })) report.push({ id: reminder.id, status: 'cancel-pending' }); continue; }
             }
-            if (await update(reminder, { status: 'unavailable', platformId: null })) report.push({ id: reminder.id, status: 'unavailable' }); continue;
+            if (await update(reminder, { status: 'unavailable', platformId: existing ? null : reminder.platformId || null })) report.push({ id: reminder.id, status: 'unavailable' }); continue;
           }
           try {
             if (!existing || existing.when !== reminder.when) {
