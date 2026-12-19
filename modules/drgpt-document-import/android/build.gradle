@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'com.drgpt'
+version = '1.0.0'
+android {
+  namespace 'com.drgpt.documents'
+  defaultConfig { minSdkVersion 24 }
+}
+dependencies {
+  // This artifact contains the Latin model; the Play Services download variant is not used.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+  testImplementation 'junit:junit:4.13.2'
+}
