@@ -38,10 +38,22 @@ test('cancellation failure remains pending and retry reconciles without reschedu
   const cancel = s.platform.cancel; s.platform.cancel = async () => { throw Error('OS unavailable'); }; await s.coordinator().reconcile(); assert.equal(s.records()[0].status, 'cancel-pending');
   s.platform.cancel = cancel; await s.coordinator().reconcile(); assert.equal(s.records()[0].status, 'cancelled'); assert.equal(s.events.some(([kind]) => kind === 'schedule'), false);
 });
-test('uncertain scheduling and failed acknowledgement recover from OS identity without duplicate delivery', async () => {
+test('uncertain intent acknowledgement recovers without dispatching a duplicate notification', async () => {
   const s = setup(), update = s.storage.update; let first = true;
   s.storage.update = async (id, patch, options) => { if (first) { first = false; throw Error('write lost'); } return update(id, patch, options); };
   await s.coordinator().reconcile(); assert.equal(s.records()[0].status, 'unavailable'); await s.coordinator().reconcile();
+  assert.equal(s.records()[0].status, 'scheduled'); assert.equal(s.events.filter(([kind]) => kind === 'schedule').length, 1);
+});
+test('a failed post-schedule acknowledgement recovers from durable intent and OS identity without duplicate delivery', async () => {
+  const s = setup(), update = s.storage.update; let failed = false;
+  s.storage.update = async (id, patch, options) => {
+    if (!failed && patch.status === 'scheduled') { failed = true; throw Error('Acknowledgement storage unavailable'); }
+    return update(id, patch, options);
+  };
+  await s.coordinator().reconcile();
+  assert.equal(failed, true); assert.equal(s.records()[0].status, 'unavailable');
+  assert.equal(s.records()[0].platformId, 'drgpt:reminder-1'); assert.equal(s.events.filter(([kind]) => kind === 'schedule').length, 1);
+  await s.coordinator().reconcile();
   assert.equal(s.records()[0].status, 'scheduled'); assert.equal(s.events.filter(([kind]) => kind === 'schedule').length, 1);
 });
 test('cancellation while permission or schedule is pending cannot be overwritten by stale completion', async () => {
@@ -61,4 +73,37 @@ test('past reminders expire and reconciliation never cancels unrelated OS entrie
   const s = setup(); await s.storage.update('reminder-1', { when: '2026-12-01T08:00:00Z' });
   s.setPending([{ identifier: 'unrelated-entry' }, { identifier: 'drgpt:deleted-record' }]); await s.coordinator().reconcile();
   assert.equal(s.records()[0].status, 'expired'); assert.deepEqual(s.events, [['cancel', 'drgpt:deleted-record']]);
+});
+test('capability loss preserves unconfirmed OS identifiers through cancellation and past-time recovery', async () => {
+  for (const past of [false, true]) {
+    const s = setup('scheduled'); const identifier = 'drgpt:reminder-1';
+    await s.storage.update('reminder-1', { platformId: identifier, ...(past ? { when: '2026-12-01T08:00:00Z' } : {}) });
+    s.platform.available = false; s.platform.permission = async () => 'unavailable';
+    s.platform.cancel = async () => { throw Error('Native capability unavailable'); };
+    await s.coordinator().reconcile(); assert.equal(s.records()[0].platformId, identifier);
+    assert.equal(s.records()[0].status, past ? 'cancel-pending' : 'unavailable');
+    if (!past) { await s.storage.update('reminder-1', { status: 'cancel-pending' }); await s.coordinator().reconcile(); }
+    assert.equal(s.records()[0].status, 'cancel-pending'); assert.equal(s.records()[0].platformId, identifier);
+    assert.equal(s.events.some(([kind]) => kind === 'schedule'), false);
+  }
+});
+test('durable scheduling intent survives a late cancelled dispatch with failed cleanup and an unavailable OS listing', async () => {
+  const s = setup(); let finish;
+  const schedule = s.platform.schedule;
+  s.platform.schedule = async (value) => { await new Promise((resolve) => { finish = resolve; }); return schedule(value); };
+  const work = s.coordinator().reconcile(); while (!finish) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.records()[0].platformId, 'drgpt:reminder-1', 'Persist possible identity before any OS dispatch.');
+  assert.equal(s.records()[0].status, 'saved', 'An intent is not a scheduling acknowledgement.');
+  await s.storage.update('reminder-1', { status: 'cancel-pending' });
+  s.platform.cancel = async () => { throw Error('OS unavailable'); };
+  finish(); await work;
+  s.platform.available = false; s.platform.list = async () => []; s.platform.permission = async () => 'unavailable';
+  await s.coordinator().reconcile();
+  assert.equal(s.records()[0].status, 'cancel-pending'); assert.equal(s.records()[0].platformId, 'drgpt:reminder-1');
+  assert.equal(s.events.filter(([kind]) => kind === 'schedule').length, 1);
+});
+test('a failed durable scheduling intent prevents OS dispatch', async () => {
+  const s = setup(); s.storage.update = async () => { throw Error('Storage unavailable'); };
+  await assert.rejects(s.coordinator().reconcile());
+  assert.equal(s.events.some(([kind]) => kind === 'schedule'), false);
 });
