@@ -1,3 +1,4 @@
+const { deliveryWindow } = require('./deliveryPolicy');
 function validDate(value) { const result = new Date(value); if (!Number.isFinite(result.getTime())) throw new Error('Choose a valid reminder date.'); return result; }
 function formatter(timeZone) { return new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); }
 function parts(format, date) { return Object.fromEntries(format.formatToParts(date).filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)])); }
@@ -50,10 +51,23 @@ function createReminderCoordinator({ storage, platform, now = () => new Date().t
             } catch { if (await update(reminder, { status: 'cancel-pending' })) report.push({ id: reminder.id, status: 'cancel-pending' }); }
             continue;
           }
-          if (!Number.isFinite(Date.parse(reminder.when)) || Date.parse(reminder.when) <= Date.parse(now())) {
+          let expiry = reminder.when;
+          if (reminder.deliveryPolicy) {
+            try { expiry = deliveryWindow(reminder.when, reminder.deliveryPolicy).expiresAt; }
+            catch { if (await update(reminder, { status: 'unavailable' })) report.push({ id: reminder.id, status: 'unavailable' }); continue; }
+          }
+          if (reminder.status === 'expired' || !Number.isFinite(Date.parse(expiry)) || Date.parse(expiry) <= Date.parse(now())) {
             try { if (existing || reminder.platformId) await platform.cancel(identifier); }
             catch { if (await update(reminder, { status: 'cancel-pending', platformId: identifier })) report.push({ id: reminder.id, status: 'cancel-pending' }); continue; }
             if (await update(reminder, { status: 'expired', platformId: null })) report.push({ id: reminder.id, status: 'expired' }); continue;
+          }
+          if (reminder.deliveryPolicy) {
+            // A legacy request has no occurrence version or expiry window. Remove
+            // it before refusing this interface; retain uncertain cleanup identity.
+            let retained = existing ? identifier : reminder.platformId || null;
+            if (retained) { try { await platform.cancel(identifier); retained = null; } catch {} }
+            if (await update(reminder, { status: 'unavailable', platformId: retained })) report.push({ id: reminder.id, status: 'unavailable' });
+            continue;
           }
           if (permission !== 'granted' || platform.available !== true) {
             if (existing) {
