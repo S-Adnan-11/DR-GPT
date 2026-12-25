@@ -57,3 +57,35 @@ test('medicine report entry, correction and detail preserve their care origin an
     for (const invalid of [undefined, '../medicine', 'bad record', '<script>', 'x'.repeat(101)]) assert.equal(router.navigate(medicine, { name, id: invalid }), medicine);
   }
 });
+
+test('thread Ask, document review and question confirmation retain their exact temporary scope and origin', () => {
+  const router = createRouter(catalog), thread = router.navigate([HOME, { name: 'myCare' }], { name: 'thread', id: 'thread-a' });
+  const ask = router.navigate(thread, { name: 'ask', id: 'thread-a' });
+  assert.deepEqual(router.back(ask), thread);
+  assert.deepEqual(ask.at(-1), { name: 'ask', id: 'thread-a' });
+  for (const name of ['documentReview', 'keepQuestion']) {
+    const detail = router.navigate(ask, { name, id: 'thread-a' });
+    assert.deepEqual(detail.at(-1), { name, id: 'thread-a' });
+    assert.deepEqual(router.back(detail), ask);
+    assert.deepEqual(router.navigate(detail, { name: 'ask', id: 'thread-a' }), ask);
+  }
+  const source = router.navigate(ask, { name: 'guide', id: 'prepare-visit' });
+  const contextual = router.navigate(source, { name: 'ask', id: 'thread-a' }, { preserveOrigin: true });
+  assert.deepEqual(router.back(contextual), source);
+  assert.equal(router.activeTab(source.at(-1), source), 'ask');
+  assert.deepEqual(router.navigate(source, { name: 'ask' }), [HOME, { name: 'ask' }]);
+  for (const name of ['ask', 'documentReview', 'keepQuestion']) for (const id of ['../other', 'bad scope', 'x'.repeat(101)]) assert.equal(router.navigate(ask, { name, id }), ask);
+});
+
+test('removing a thread prunes its temporary Ask and descendant reading routes without touching another origin', () => {
+  const router = createRouter(catalog), root = [HOME, { name: 'myCare' }];
+  const thread = router.navigate(root, { name: 'thread', id: 'a' });
+  const ask = router.navigate(thread, { name: 'ask', id: 'a' });
+  const source = router.navigate(ask, { name: 'guide', id: 'prepare-visit' });
+  assert.equal(router.retainThreads(source, ['a', 'b']), source);
+  assert.deepEqual(router.retainThreads(source, ['b']), root);
+  const general = router.navigate([HOME], { name: 'ask' });
+  assert.equal(router.retainThreads(general, []), general);
+  const direct = [HOME, { name: 'ask', id: 'a' }, { name: 'documentReview', id: 'a' }];
+  assert.deepEqual(router.retainThreads(direct, []), [HOME]);
+});
