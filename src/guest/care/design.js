@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useMemo, useState, useCallback } from 'react';
 import { useColorScheme } from 'react-native';
 
 export const palettes = {
@@ -9,13 +9,15 @@ const Theme = createContext({ scheme: 'light', colors: palettes.light, preferenc
 const Drafts = createContext(null);
 export function DraftProvider({ children }) {
   const [values, setValues] = useState({});
-  return <Drafts.Provider value={{ values, setValues, clearDrafts: () => setValues({}) }}>{children}</Drafts.Provider>;
+  const clearDrafts = useCallback(() => setValues({}), []);
+  const dropDrafts = useCallback((prefix) => setValues((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(prefix)))), []);
+  return <Drafts.Provider value={{ values, setValues, clearDrafts, dropDrafts }}>{children}</Drafts.Provider>;
 }
 // Drafts survive in-app navigation, and disappear when the application process ends.
-export function useDraft(key, initial) {
+export function useDraft(key, initial, isActive = () => true) {
   const { values, setValues } = useContext(Drafts);
   const value = Object.prototype.hasOwnProperty.call(values, key) ? values[key] : initial;
-  return [value, (next) => setValues((current) => ({ ...current, [key]: typeof next === 'function' ? next(Object.prototype.hasOwnProperty.call(current, key) ? current[key] : initial) : next }))];
+  return [value, (next) => { if (isActive()) setValues((current) => isActive() ? ({ ...current, [key]: typeof next === 'function' ? next(Object.prototype.hasOwnProperty.call(current, key) ? current[key] : initial) : next }) : current); }];
 }
 export function ThemeProvider({ children }) {
   const system = useColorScheme(), [preference, setPreference] = useState('system');
