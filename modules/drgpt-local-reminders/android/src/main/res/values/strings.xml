@@ -1,0 +1,6 @@
+<resources>
+  <string name="drgpt_reminder_channel">Saved reminders</string>
+  <string name="drgpt_reminder_channel_description">Optional reminders you chose to keep.</string>
+  <string name="drgpt_reminder_title">Your saved reminder</string>
+  <string name="drgpt_reminder_body">Open DR. GPT to view your plan.</string>
+</resources>
