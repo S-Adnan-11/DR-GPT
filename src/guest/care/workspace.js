@@ -7,6 +7,7 @@ const utf8Length = (value) => {
 };
 const { QUESTIONS } = require('../store');
 const { VISIT_QUESTIONS } = require('../visitQuestions');
+const { validateDeliveryPolicy, deliveryWindow } = require('./deliveryPolicy');
 const COLLECTIONS = ['threads', 'visits', 'questions', 'notes', 'documents', 'medications', 'reminders', 'medicationReports'];
 const FIELDS = {
   threads: ['title'], visits: ['threadId', 'title', 'when', 'timeZone', 'facilityId', 'status', 'bookingConfirmed'],
@@ -14,7 +15,7 @@ const FIELDS = {
   notes: ['threadId', 'visitId', 'text'], documents: ['threadId', 'visitId', 'title', 'text', 'reviewed', 'source', 'originalRetained'],
   medications: ['threadId', 'visitId', 'name', 'instructions', 'confirmed', 'clinicallyVerified'],
   medicationReports: ['threadId', 'visitId', 'medicationId', 'event', 'occurredAt', 'source', 'confirmed'],
-  reminders: ['threadId', 'visitId', 'revision', 'title', 'kind', 'when', 'timeZone', 'medicationId', 'status', 'platformId', 'notificationContent', 'confirmed'],
+  reminders: ['threadId', 'visitId', 'revision', 'title', 'kind', 'when', 'timeZone', 'medicationId', 'status', 'platformId', 'notificationContent', 'confirmed', 'deliveryPolicy', 'intentVersion'],
 };
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const makeId = (kind) => `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -90,6 +91,11 @@ function validateWorkspace(value) {
     if (!['visit', 'medication', 'follow-up'].includes(record.kind) || !['saved', 'scheduled', 'unavailable', 'expired', 'cancelled', 'cancel-pending'].includes(record.status)) throw failure('unreadable', 'A reminder is invalid.');
     if (!record.when || record.confirmed !== true || record.notificationContent !== 'generic' || record.revision !== undefined && (!Number.isSafeInteger(record.revision) || record.revision < 0) || record.platformId !== null && (typeof record.platformId !== 'string' || record.platformId !== `drgpt:${record.id}`)) throw failure('unreadable', 'A reminder needs review.');
     if (record.medicationId && !has('medications', record.medicationId) && !['cancelled', 'cancel-pending'].includes(record.status)) throw failure('unreadable', 'A medicine reminder link is invalid.');
+    if (record.intentVersion !== undefined && (!Number.isSafeInteger(record.intentVersion) || record.intentVersion < 1)) throw failure('unreadable', 'A reminder intent is invalid.');
+    if (record.deliveryPolicy !== undefined) {
+      try { validateDeliveryPolicy(record.deliveryPolicy); if (!record.intentVersion) throw Error(); }
+      catch { throw failure('unreadable', 'A reminder delivery window needs review.'); }
+    }
   }
   const serialized = JSON.stringify(value);
   if (serialized.length > MAX_WORKSPACE_BYTES || utf8Length(serialized) > MAX_WORKSPACE_BYTES) throw failure('limit', 'The fictional workspace has reached its storage limit.');
@@ -177,6 +183,7 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
         if (['cancelled', 'expired'].includes(reminder.status)) continue;
         if (visit.status === 'cancelled' || reminder.kind === 'visit' && (timingChanged || visit.status === 'completed')) {
           reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1;
+          reminder.intentVersion = (reminder.intentVersion || 0) + 1;
         }
       }
     });
@@ -276,18 +283,27 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     if (visit?.status === 'cancelled' || input.kind === 'visit' && visit?.status !== 'planned') throw failure('invalid', 'Choose an active visit plan before adding this reminder.');
     if (input.kind === 'medication' && !input.medicationId) throw failure('invalid', 'Choose a saved medicine record.');
     if (input.medicationId) find(state, 'medications', input.medicationId);
-    const reminder = { ...created('reminder'), ...ownership, revision: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(when) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true };
+    const policy = input.deliveryPolicy === undefined ? undefined : validateDeliveryPolicy(input.deliveryPolicy);
+    const expiresAt = policy ? deliveryWindow(when, policy).expiresAt : when;
+    const reminder = { ...created('reminder'), ...ownership, revision: 1, intentVersion: 1, title: text(input.title, 'reminder title', 160), kind: input.kind, when, timeZone: zone(input.timeZone), medicationId: input.medicationId || null, status: Date.parse(expiresAt) <= Date.parse(now()) ? 'expired' : 'saved', platformId: null, notificationContent: 'generic', confirmed: true, ...(policy ? { deliveryPolicy: policy } : {}) };
     uniqueReminder(state, reminder); state.reminders.push(reminder);
   });
   function updateReminder(recordId, input) {
     return mutate((state) => {
-      if (input.confirmed !== true || Object.keys(input).some((key) => !['confirmed', 'title', 'when', 'timeZone', 'cancelled'].includes(key))) throw failure('confirmation-required', 'Review and confirm the reminder changes.');
+      if (input.confirmed !== true || Object.keys(input).some((key) => !['confirmed', 'title', 'when', 'timeZone', 'cancelled', 'deliveryPolicy'].includes(key))) throw failure('confirmation-required', 'Review and confirm the reminder changes.');
+      if ('cancelled' in input && typeof input.cancelled !== 'boolean') throw failure('invalid', 'Confirm whether this reminder should be cancelled.');
       const reminder = find(state, 'reminders', recordId);
       if ('title' in input) reminder.title = text(input.title, 'reminder title', 160);
       if ('when' in input) { reminder.when = instant(input.when); if (!reminder.when) throw failure('invalid', 'Choose a reminder time.'); }
       if ('timeZone' in input) reminder.timeZone = zone(input.timeZone);
+      if ('deliveryPolicy' in input) {
+        if (input.deliveryPolicy === null) delete reminder.deliveryPolicy;
+        else reminder.deliveryPolicy = validateDeliveryPolicy(input.deliveryPolicy);
+      }
       reminder.revision = (reminder.revision || 0) + 1;
-      reminder.status = input.cancelled ? 'cancel-pending' : Date.parse(reminder.when) <= Date.parse(now()) ? 'expired' : 'saved';
+      reminder.intentVersion = (reminder.intentVersion || 0) + 1;
+      const expiresAt = reminder.deliveryPolicy ? deliveryWindow(reminder.when, reminder.deliveryPolicy).expiresAt : reminder.when;
+      reminder.status = input.cancelled ? 'cancel-pending' : Date.parse(expiresAt) <= Date.parse(now()) ? 'expired' : 'saved';
       uniqueReminder(state, reminder, reminder.id);
     });
   }
@@ -316,21 +332,21 @@ function createWorkspace({ adapter, id = makeId, now = () => new Date().toISOStr
     return mutate((state) => {
       if (!COLLECTIONS.includes(kind)) throw failure('invalid', 'Choose a saved record.');
       find(state, kind, recordId);
-      if (kind === 'reminders') { const reminder = find(state, kind, recordId); reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; return; }
+      if (kind === 'reminders') { const reminder = find(state, kind, recordId); reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; reminder.intentVersion = (reminder.intentVersion || 0) + 1; return; }
       state[kind] = state[kind].filter((record) => record.id !== recordId);
       if (kind === 'threads') for (const collection of COLLECTIONS.filter((name) => name !== 'threads')) for (const record of state[collection]) if (record.threadId === recordId) record.threadId = null;
       if (kind === 'visits') for (const collection of ['questions', 'notes', 'documents', 'medications', 'reminders', 'medicationReports']) for (const record of state[collection]) if (record.visitId === recordId) {
         record.visitId = null;
-        if (collection === 'reminders') { record.status = 'cancel-pending'; record.revision = (record.revision || 0) + 1; }
+        if (collection === 'reminders') { record.status = 'cancel-pending'; record.revision = (record.revision || 0) + 1; record.intentVersion = (record.intentVersion || 0) + 1; }
       }
       if (kind === 'medications') {
         state.medicationReports = state.medicationReports.filter((record) => record.medicationId !== recordId);
-        for (const reminder of state.reminders.filter((record) => record.medicationId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; }
+        for (const reminder of state.reminders.filter((record) => record.medicationId === recordId)) { reminder.status = 'cancel-pending'; reminder.revision = (reminder.revision || 0) + 1; reminder.intentVersion = (reminder.intentVersion || 0) + 1; }
       }
     });
   }
   const clear = () => mutate((state) => {
-    const pending = state.reminders.filter((record) => !['cancelled', 'expired'].includes(record.status)).map((record) => ({ ...record, title: 'Removed reminder', threadId: null, visitId: null, medicationId: null, revision: (record.revision || 0) + 1, status: 'cancel-pending' }));
+    const pending = state.reminders.filter((record) => !['cancelled', 'expired'].includes(record.status)).map((record) => ({ ...record, title: 'Removed reminder', threadId: null, visitId: null, medicationId: null, revision: (record.revision || 0) + 1, intentVersion: (record.intentVersion || 0) + 1, status: 'cancel-pending' }));
     for (const kind of COLLECTIONS) state[kind] = kind === 'reminders' ? pending : [];
   });
   return { load, snapshot, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }, close: () => queue.then(() => adapter.close?.()), createThread, renameThread, createVisit, confirmVisit: createVisit, updateVisit, addQuestion, confirmQuestion, importLegacy, toggleQuestion, addNote, saveDocument, saveMedication, updateMedication, reportMedication, updateMedicationReport, saveReminder, updateReminder, reminderStorage, deleteRecord, clear };
